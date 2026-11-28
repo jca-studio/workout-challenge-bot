@@ -2,7 +2,7 @@
 
 Rules (from the Game Rules doc):
 - Every player has 3 goals, each "do X on N days per week" (N = 1..7).
-- Weeks run Saturday through Friday. A partial week at the start or end of the
+- Weeks run Sunday through Saturday by default (WEEK_START). A partial week at the start or end of the
   challenge scales each target down to fit, rounding up.
 - Each goal is worth up to 1 point a week: the share of the target you hit
   (2 of 3 days = 0.67). Going past the target earns nothing extra.
@@ -22,7 +22,7 @@ POINTS_PER_GOAL = 1.0
 PERFECT_WEEK_BONUS = 1.0
 TEAM_BONUS_PER_PLAYER = 1.0
 MISSION_WEEKLY_CAP = 0.0  # 0 = no cap
-WEEK_START_WEEKDAY = 5  # Saturday (Monday = 0)
+WEEK_START_WEEKDAY = 6  # Sunday (Monday = 0); game.py applies config.WEEK_START
 
 
 @dataclass(frozen=True)
@@ -40,12 +40,12 @@ class Week:
 
 
 def week_start_for(d: date) -> date:
-    """The Saturday on or before d."""
+    """The first day of the week (WEEK_START_WEEKDAY) on or before d."""
     return d - timedelta(days=(d.weekday() - WEEK_START_WEEKDAY) % 7)
 
 
 def challenge_weeks(start: date, end: date) -> list[Week]:
-    """Split the challenge into Saturday-Friday weeks, clipped to its dates."""
+    """Split the challenge into weeks (starting on WEEK_START_WEEKDAY), clipped to its dates."""
     if end < start:
         raise ValueError("challenge ends before it starts")
     weeks: list[Week] = []

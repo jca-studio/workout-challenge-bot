@@ -15,6 +15,7 @@ from .scoring import (
 # Scoring weights come from settings so they can be tuned without code changes.
 scoring.PERFECT_WEEK_BONUS = config.PERFECT_WEEK_BONUS
 scoring.TEAM_BONUS_PER_PLAYER = config.TEAM_BONUS_PER_PLAYER
+scoring.WEEK_START_WEEKDAY = config.WEEK_START_WEEKDAY
 
 
 def now_local() -> datetime:
@@ -22,8 +23,9 @@ def now_local() -> datetime:
 
 
 def lock_time(week: Week) -> datetime:
-    """A week locks at midnight at the end of its last day (Friday, or the challenge's last day), plus the
-    late-night grace window (3 a.m. by default) so a Friday-night check-in after midnight still counts."""
+    """A week locks at midnight at the end of its last day (the day before the next week starts, or the
+    challenge's last day), plus the late-night grace window (3 a.m. by default) so a check-in after midnight
+    still counts."""
     return datetime.combine(week.end + timedelta(days=1), time(config.LATE_NIGHT_GRACE_HOUR, 0), tzinfo=config.TZ)
 
 

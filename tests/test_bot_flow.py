@@ -13,7 +13,7 @@ os.environ["DATABASE_PATH"] = "/tmp/momsbot-test/flow.db"
 if os.path.exists(os.environ["DATABASE_PATH"]):
     os.remove(os.environ["DATABASE_PATH"])
 
-from bot import config, game  # noqa: E402
+from bot import config, game, scoring  # noqa: E402
 from bot import main  # noqa: E402
 
 CSV = (Path(__file__).parent.parent / "data" / "missions.csv").read_text()
@@ -1338,3 +1338,31 @@ def test_commish_can_repost_a_roundup(monkeypatch):
     bad = fake_inter(guild, 99)
     run(main.commish_roundup.callback(bad, "2031-01-01"))
     assert "Pick a day between" in bad.response.sent[0][0]
+
+
+def test_sunday_weeks_on_the_real_challenge_dates(monkeypatch):
+    monkeypatch.setattr(scoring, "WEEK_START_WEEKDAY", 6)  # Sunday
+    weeks = scoring.challenge_weeks(date(2026, 11, 22), date(2026, 12, 21))
+    assert [(w.start, w.end) for w in weeks] == [
+        (date(2026, 11, 22), date(2026, 11, 28)), (date(2026, 11, 29), date(2026, 12, 5)),
+        (date(2026, 12, 6), date(2026, 12, 12)), (date(2026, 12, 13), date(2026, 12, 19)),
+        (date(2026, 12, 20), date(2026, 12, 21))]
+    assert weeks[0].days == 7  # week 1 is a full week now
+
+    db = main.db
+    ch = db.create_challenge(52, "Real", date(2026, 11, 22), date(2026, 12, 21), 99)
+    db.update_challenge(ch.id, status="active")
+    ch = db.get_challenge(ch.id)
+    # Saturday morning: week 1 is still open (Tuesday can be logged); it locks at 3 a.m. Sunday
+    assert game.checkin_allowed(ch, date(2026, 11, 24), at(date(2026, 11, 28), 9))[0]
+    assert game.checkin_allowed(ch, date(2026, 11, 28), at(date(2026, 11, 29), 2))[0]
+    assert not game.checkin_allowed(ch, date(2026, 11, 28), at(date(2026, 11, 29), 3))[0]
+
+    # Saturday's roundup (for Friday) isn't the final; Sunday's (for Saturday) is
+    assert "final" not in main.roundup_embeds(ch, date(2026, 11, 27))[0].title
+    assert main.roundup_embeds(ch, date(2026, 11, 28))[0].title.startswith("🏆 Week 1 final")
+
+    assert main.first_day() == "Sunday" and main.last_day() == "Saturday"
+    guild = FakeGuild()
+    text = " ".join(f.value for f in main.proof_feedback_embed(guild).fields)
+    assert "Saturday at midnight" in text and "Friday" not in text

@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from . import config, game
+from . import config, game, scoring
 from .goal_parse import format_goal, parse_goal
 from .db import DB, MIX_UP, THEMES, Challenge, Goal
 from .scoring import challenge_weeks, fmt, progress_bar, scaled_target, week_for
@@ -296,6 +296,19 @@ def hour_label(h: int) -> str:
     return {0: "midnight", 12: "noon"}.get(h, f"{h % 12} {'a.m.' if h < 12 else 'p.m.'}")
 
 
+DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def first_day() -> str:
+    """The day weeks start, e.g. Sunday."""
+    return DAY_NAMES[scoring.WEEK_START_WEEKDAY]
+
+
+def last_day() -> str:
+    """The last day of each week, e.g. Saturday."""
+    return DAY_NAMES[(scoring.WEEK_START_WEEKDAY - 1) % 7]
+
+
 def tz_label() -> str:
     return {"America/New_York": "ET", "America/Chicago": "CT", "America/Denver": "MT",
             "America/Los_Angeles": "PT"}.get(str(config.TZ), str(config.TZ))
@@ -343,9 +356,10 @@ def signup_embed(guild: discord.Guild, ch: Challenge, closed: bool = False) -> d
            else "Do them every day to stack up points! ")
         + "They don't count toward a perfect week."))
     e.add_field(name="🍑 Weekly schedule", inline=False, value=(
-        f"Weeks run **Saturday–Friday**. You can log any day of the current week until **Friday at midnight {tz}**, "
-        f"then that week locks. Every morning at {hour_label(config.ROUNDUP_HOUR)} {tz}, a **daily roundup** "
-        "shows the leaderboard and everyone's ✅ progress on each goal. Saturday's roundup is the week's final standings. "
+        f"Weeks run **{first_day()}–{last_day()}**. You can log any day of the current week until "
+        f"**{last_day()} at midnight {tz}**, then that week locks. Every morning at {hour_label(config.ROUNDUP_HOUR)} {tz}, "
+        f"a **daily roundup** shows the leaderboard and everyone's ✅ progress on each goal. {first_day()}'s roundup "
+        "is the week's final standings. "
         "Short weeks at the start or end of the challenge shrink your targets to fit."))
     crown = (f" and a {config.WINNER_EMOJI} / {config.TOP_SCORER_EMOJI} on their name until the next challenge"
              if config.CROWN_NICKNAMES else "")
@@ -795,7 +809,7 @@ def proof_feedback_embed(guild: discord.Guild) -> discord.Embed:
         f"Post a photo in {missions.mention if missions else where} and tap **Today's mini mission**, "
         "or use `/mission done`. You have 24 hours from when it posts."))
     e.add_field(name="⏳ Deadlines", inline=False, value=(
-        "Check in anytime that day. Forgot? You can log any day of the current week until **Friday at midnight** "
+        f"Check in anytime that day. Forgot? You can log any day of the current week until **{last_day()} at midnight** "
         f"{tz_label()}. After that the week locks; ask the commissioner if something was missed. "
         f"Night owls: a photo posted before {hour_label(config.LATE_NIGHT_GRACE_HOUR)} can count for the day before."))
     e.add_field(name="📊 See your progress", inline=False, value=(
@@ -872,8 +886,8 @@ def overview_embeds(guild: discord.Guild, ch: Challenge) -> list[discord.Embed]:
         f"**{hour_label(config.ROUNDUP_HOUR)}** · The morning roundup: leaderboard plus everyone's ✅ progress.\n"
         f"**{hour_label(config.REMINDER_HOUR)}** · If you haven't checked in that day, I'll DM you a reminder "
         "with a button for each goal.\n"
-        "**Friday at midnight** · The week locks. You can log any day of the current week until then.\n"
-        "**Saturday morning** · The roundup is the week's final standings.\n\n"
+        f"**{last_day()} at midnight** · The week locks. You can log any day of the current week until then.\n"
+        f"**{first_day()} morning** · The roundup is the week's final standings.\n\n"
         "📩 Not getting DMs? Right-click (or long-press) the server → **Privacy Settings** → turn on "
         "**Direct Messages**."))
 
@@ -1261,7 +1275,7 @@ async def day_autocomplete(inter: discord.Interaction, current: str):
 
 
 @bot.tree.command(description="Check in on a goal. Add a photo if you have one!")
-@app_commands.describe(goal="Which goal", day="Defaults to today. You can log earlier days until Friday midnight.",
+@app_commands.describe(goal="Which goal", day="Defaults to today. You can log earlier days of this week.",
                        photo="Proof photo (optional unless your goal needs one)")
 @app_commands.autocomplete(goal=goal_autocomplete, day=day_autocomplete)
 async def checkin(inter: discord.Interaction, goal: int, day: str | None = None, photo: discord.Attachment | None = None):
@@ -1539,7 +1553,7 @@ def roundup_embeds(ch: Challenge, day: date) -> list[discord.Embed]:
                           description=text if rows else "Nobody's playing yet.", color=GOLD)
         out.append(e)
     out[-1].set_footer(text="Week points include partial credit and the perfect week bonus ✨"
-                       + ("" if week_over else ". Late check-ins for this week still count until Friday midnight."))
+                       + ("" if week_over else f". Late check-ins for this week still count until {last_day()} midnight."))
     return out
 
 
@@ -1587,8 +1601,8 @@ async def howtoplay(inter: discord.Interaction):
         "**Mini missions.** One posts every morning. 0.25 or 0.5 points, 24 hours to do it"
         + (f", up to {fmt(config.MISSION_WEEKLY_CAP)} points a week.\n" if config.MISSION_WEEKLY_CAP > 0
            else ". Do them every day to stack up points.\n")
-        + "**Deadlines.** Weeks run Saturday–Friday and lock Friday at midnight. A daily roundup with the "
-        "leaderboard posts every morning; Saturday's is the week's final.\n"
+        + f"**Deadlines.** Weeks run {first_day()}–{last_day()} and lock {last_day()} at midnight. A daily roundup with the "
+        f"leaderboard posts every morning; {first_day()}'s is the week's final.\n"
         "`/mystats` for your week, `/leaderboard` for everyone. Feedback for the organizer? `/feedback`."
     )
     await inter.response.send_message(text, ephemeral=True)
@@ -2036,7 +2050,7 @@ async def run_jobs(guild: discord.Guild, ch: Challenge, now: datetime):
 
     if today > ch.end and now.hour >= config.STANDINGS_HOUR and not db.job_done(ch.id, "final", "1"):
         db.mark_job(ch.id, "final", "1")
-        if ann:  # the last week's checkmarks first (it never gets a Saturday roundup), then the crowning
+        if ann:  # the last week's checkmarks first (it never gets a week-final roundup), then the crowning
             for page in message_pages(roundup_embeds(ch, ch.end)):
                 await ann.send(embeds=page, allowed_mentions=discord.AllowedMentions.none())
         await finish(guild, ch, ann)

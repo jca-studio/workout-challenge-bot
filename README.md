@@ -79,9 +79,9 @@ This loads the 59 mini missions from `data/missions.csv`. The mission channel is
 ### What the bot does on its own each day (Eastern time by default)
 
 - **3 a.m.:** posts the day's mini mission in the mission channel, from that day's theme. About once a week it's a Random Mix-Up mission instead. Photos posted in the mission channel get a "Today's mini mission" button.
-- **5 a.m.:** posts a daily roundup of yesterday in the announce channel: the leaderboard, plus each player's progress on each goal this week (✅ for each day she hit it, ⬜ for days still to go). Saturday's roundup is the week's final standings.
+- **5 a.m.:** posts a daily roundup of yesterday in the announce channel: the leaderboard, plus each player's progress on each goal this week (✅ for each day she hit it, ⬜ for days still to go). Sunday's roundup is the week's final standings.
 - **6 p.m.:** sends a DM reminder to anyone who hasn't checked in that day, with a button for each goal. Players with DMs off get pinged in the announce channel.
-- **Friday at midnight:** the week locks.
+- **Saturday at midnight:** the week locks. Weeks run Sunday–Saturday (set `WEEK_START` to change).
 
 ---
 
@@ -89,8 +89,8 @@ This loads the 59 mini missions from `data/missions.csv`. The mission channel is
 
 - **Check in with a photo:** post it in the proof channel and tap which goal it's for. A button for today's mini mission shows up there too, plus **Mini mission + bonus** when the mission has a bonus. After each tap, the bot's reply changes to what you logged (with your progress for the week) and keeps only the buttons still open, so one photo can count for more than one thing.
 - **Check in without a photo:** `/checkin`, or tap the button in the 6 p.m. reminder.
-- **Log an earlier day:** `/checkin` and pick the day. This works until Friday at midnight.
-- **Late nights:** a photo posted before 3 a.m. offers buttons for yesterday as well as today, and each week stays open until 3 a.m. Saturday.
+- **Log an earlier day:** `/checkin` and pick the day. This works until Saturday at midnight.
+- **Late nights:** a photo posted before 3 a.m. offers buttons for yesterday as well as today, and each week stays open until 3 a.m. Sunday.
 - **Dropping out:** `/challenge leave`.
 - **Feedback:** `/feedback` sends the organizer a private note, with an option to stay anonymous.
 - **Other commands:**
