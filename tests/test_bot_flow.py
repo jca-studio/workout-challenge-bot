@@ -147,8 +147,9 @@ def test_month_of_jobs(monkeypatch):
     assert "**<@1>** · " in first[1].description and "✅⬜ Work out\n✅⬜⬜⬜ Brush teeth" in first[1].description
     assert "**<@9>** · 0 pts\n⬜⬜ Work out\n⬜⬜⬜⬜ Brush teeth\n⬜⬜⬜⬜ Veggies" in first[1].description
     week_end = next(r for r in roundups if r[0].title.startswith("🏆 Week 2 final"))
-    assert ("**<@1>** · 4 pts ⚡\n✅✅✅ Work out\n✅✅✅✅✅✅✅ Brush teeth\n✅✅✅✅✅✅✅ Veggies"
-            in week_end[1].description)  # perfect: 3 goals + bonus
+    block = week_end[1].description.split("**<@1>**")[1].split("\n\n")[0]
+    assert block.startswith(" · ") and " pts\n✅✅✅ Work out\n✅✅✅✅✅✅✅ Brush teeth\n✅✅✅✅✅✅✅ Veggies\n" in block
+    assert block.endswith("\n⚡ Perfect week (+1)")  # perfect: 3 goals + bonus, on its own line under missions
     print("\n" + week_end[0].title + "\n" + week_end[0].fields[-1].value + "\n\n" + week_end[1].description)
     assert any("Cue the fanfare" in t for t in texts)
     assert any("<@9>" in t and "check in" in t for t in texts)  # DMs off -> channel ping

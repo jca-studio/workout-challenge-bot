@@ -1533,14 +1533,14 @@ def roundup_embeds(ch: Challenge, day: date) -> list[discord.Embed]:
     rows = []
     for uid, pws in s.player_weeks.items():
         pw = pws[-1]
-        star = " ⚡" if pw.perfect else ""
         goals = "\n".join(f"{progress_bar(g.days_done, g.target)} {g.name[:60]}" for g in pw.goals) or "no goals yet"
         # mini missions done this week, through the roundup's day
         done = [p for d, p in db.mission_completions(ch.id, uid) if week.start <= d <= day]
         m_pts = game.mission_points_through(db, ch, uid, week, day)
         missions = (f"{'🟪' * len(done)} Mini missions (+{fmt(m_pts)})" if done else "Mini missions: none yet")
         total = pw.points + m_pts
-        rows.append((total, f"**<@{uid}>** · {fmt(total)} pts{star}\n{goals}\n{missions}"))
+        perfect = f"\n⚡ Perfect week (+{fmt(config.PERFECT_WEEK_BONUS)})" if pw.perfect else ""
+        rows.append((total, f"**<@{uid}>** · {fmt(total)} pts\n{goals}\n{missions}{perfect}"))
     rows.sort(key=lambda r: -r[0])
     title = f"Week {week.number} so far" if not week_over else f"Week {week.number} goals"
     # One block per player (name, then a line per goal), split across embeds so nothing gets cut off.
