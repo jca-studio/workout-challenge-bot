@@ -149,6 +149,13 @@ def open_mission(db: DB, challenge: Challenge, now: datetime):
     return None
 
 
+def mission_points_through(db: DB, challenge: Challenge, user_id: int, week, day: date) -> float:
+    """Mini mission points earned in `week` up to and including `day` (weekly cap applied)."""
+    weeks = challenge_weeks(challenge.start, challenge.end)
+    comps = [(d, p) for d, p in db.mission_completions(challenge.id, user_id) if week.start <= d <= day]
+    return sum(cap_missions(comps, weeks, config.MISSION_WEEKLY_CAP))
+
+
 def mission_points_this_week(db: DB, challenge: Challenge, user_id: int, day: date) -> float:
     weeks = challenge_weeks(challenge.start, challenge.end)
     week = week_for(day, weeks)

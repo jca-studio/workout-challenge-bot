@@ -1366,3 +1366,27 @@ def test_sunday_weeks_on_the_real_challenge_dates(monkeypatch):
     guild = FakeGuild()
     text = " ".join(f.value for f in main.proof_feedback_embed(guild).fields)
     assert "Saturday at midnight" in text and "Friday" not in text
+
+
+def test_roundup_shows_mini_missions_per_player(monkeypatch):
+    monkeypatch.setattr(scoring, "WEEK_START_WEEKDAY", 6)  # Sunday weeks
+    db = main.db
+    ch = db.create_challenge(53, "Missions", date(2026, 11, 22), date(2026, 12, 21), 99)
+    for uid in (2201, 2202):
+        db.join(ch.id, uid)
+        db.set_goals(ch.id, uid, [("Barre", 3), ("Walks", 3), ("Veggies", 7)], False)
+    db.approve_goals(ch.id)
+    db.update_challenge(ch.id, status="active", mode="individual")
+    ch = db.get_challenge(ch.id)
+    barre = db.goals(ch.id, 2201)[0]
+    db.add_checkin(barre.id, 2201, date(2026, 11, 23), None)
+    db.complete_mission(ch.id, 2201, date(2026, 11, 23), 0.25, None)
+    db.complete_mission(ch.id, 2201, date(2026, 11, 24), 0.5, None)
+    db.complete_mission(ch.id, 2201, date(2026, 11, 26), 0.25, None)  # after the roundup day: not shown yet
+
+    grid = main.roundup_embeds(ch, date(2026, 11, 24))[1].description
+    mine = grid.split("<@2201>")[1].split("\n\n")[0]
+    assert "⚡⚡ Mini missions (+0.75)" in mine
+    assert "· 1.08 pts" in mine  # Barre 1/3 = 0.33 + 0.75 missions
+    assert "⚡ Mini missions: none yet" in grid.split("<@2202>")[1]
+    assert grid.index("<@2201>") < grid.index("<@2202>")
