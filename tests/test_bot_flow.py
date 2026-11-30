@@ -80,6 +80,11 @@ def at(d, h):
     return datetime.combine(d, time(h, 5), tzinfo=config.TZ)
 
 
+def grid(embeds):
+    """All the roundup's goal boxes as one text (it splits across embeds)."""
+    return "\n\n".join(e.description for e in embeds[1:])
+
+
 def test_month_of_jobs(monkeypatch):
     db = main.db
     guild = FakeGuild()
@@ -144,13 +149,13 @@ def test_month_of_jobs(monkeypatch):
     first = roundups[0]
     assert first[0].title == "☀️ Daily roundup: Tue Dec 1" and first[1].title == "Week 1 so far"
     # Dec 1 is a 4-day week: "every day" shrinks to 4 and "3 days" to 2
-    assert "**<@1>** · " in first[1].description and "✅⬜ Work out\n✅⬜⬜⬜ Brush teeth" in first[1].description
-    assert "**<@9>** · 0 pts\n⬜⬜ Work out\n⬜⬜⬜⬜ Brush teeth\n⬜⬜⬜⬜ Veggies" in first[1].description
+    assert "**<@1>** · " in grid(first) and "✅⬜ Work out\n✅⬜⬜⬜ Brush teeth" in grid(first)
+    assert "**<@9>** · 0 pts\n⬜⬜ Work out\n⬜⬜⬜⬜ Brush teeth\n⬜⬜⬜⬜ Veggies" in grid(first)
     week_end = next(r for r in roundups if r[0].title.startswith("🏆 Week 2 final"))
-    block = week_end[1].description.split("**<@1>**")[1].split("\n\n")[0]
+    block = grid(week_end).split("**<@1>**")[1].split("\n\n")[0]
     assert block.startswith(" · ") and " pts\n✅✅✅ Work out\n✅✅✅✅✅✅✅ Brush teeth\n✅✅✅✅✅✅✅ Veggies\n" in block
     assert block.endswith("\n⚡⚡⬜⬜⬜ Perfect weeks (+1 each)")  # weeks 1-2 perfect; 5 weeks in all
-    print("\n" + week_end[0].title + "\n" + week_end[0].fields[-1].value + "\n\n" + week_end[1].description)
+    print("\n" + week_end[0].title + "\n" + week_end[0].fields[-1].value + "\n\n" + grid(week_end))
     assert any("Cue the fanfare" in t for t in texts)
     assert any("<@9>" in t and "check in" in t for t in texts)  # DMs off -> channel ping
     assert dms and all(uid != 9 for uid, _ in dms)
@@ -1393,3 +1398,23 @@ def test_roundup_shows_mini_missions_per_player(monkeypatch):
     assert grid.index("<@2201>") < grid.index("<@2202>")
     later = main.roundup_embeds(ch, date(2026, 11, 30))[1].description
     assert "❌⬜⬜⬜⬜ Perfect weeks (+1 each)" in later.split("<@2202>")[1]  # week 1 missed, 4 to go
+
+
+def test_roundup_keeps_emoji_per_box_low_so_discord_doesnt_cut_it_off():
+    db = main.db
+    ch = db.create_challenge(54, "Big", date(2026, 11, 22), date(2026, 12, 21), 99)
+    ids = list(range(2301, 2313))  # 12 players, like the real group
+    for uid in ids:
+        db.join(ch.id, uid)
+        db.set_goals(ch.id, uid, [("Workout", 4), ("No phone first 30 minutes", 7), ("100oz water", 7)], False)
+        db.complete_mission(ch.id, uid, date(2026, 11, 29), 0.25, None)
+    db.approve_goals(ch.id)
+    db.update_challenge(ch.id, status="active", mode="individual")
+    embeds = main.roundup_embeds(db.get_challenge(ch.id), date(2026, 11, 30))
+    boxes = embeds[1:]
+    assert len(boxes) > 1
+    for e in boxes:
+        assert sum(e.description.count(x) for x in ("✅", "⬜", "🟪", "⚡", "❌")) <= main.ROUNDUP_EMOJI_PER_BOX
+    text = grid(embeds)
+    assert all(f"<@{uid}>" in text for uid in ids)  # nobody dropped
+    assert all(len(page) <= 10 for page in main.message_pages(embeds))

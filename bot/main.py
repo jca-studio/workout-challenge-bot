@@ -1520,6 +1520,9 @@ async def mystats(inter: discord.Interaction):
     await inter.response.send_message(embed=e, ephemeral=True)
 
 
+ROUNDUP_EMOJI_PER_BOX = 90  # well under where Discord's app starts cutting embeds off
+
+
 def roundup_embeds(ch: Challenge, day: date) -> list[discord.Embed]:
     """Yesterday's roundup: the leaderboard, plus each player's progress on each goal this week
     (✅ for each day she hit it, ⬜ for days still to go)."""
@@ -1555,8 +1558,12 @@ def roundup_embeds(ch: Challenge, day: date) -> list[discord.Embed]:
     title = f"Week {week.number} so far" if not week_over else f"Week {week.number} goals"
     # One block per player (name, then a line per goal), split across embeds so nothing gets cut off.
     chunks, cur = [], "✅ = a day she hit that goal · ⬜ = days still to go this week"
+    # Discord's app cuts off an embed that holds too many emoji, so each box gets a modest share of them.
+    def emoji_count(text: str) -> int:
+        return sum(text.count(e) for e in ("✅", "⬜", "🟪", "⚡", "❌"))
+
     for _, block in rows:
-        if len(cur) + len(block) + 2 > 3900:
+        if (len(cur) + len(block) + 2 > 3900 or emoji_count(cur) + emoji_count(block) > ROUNDUP_EMOJI_PER_BOX):
             chunks.append(cur)
             cur = block
         else:
