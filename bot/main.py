@@ -1374,13 +1374,25 @@ async def on_message(message: discord.Message):
 mission_group = app_commands.Group(name="mission", description="Daily mini missions")
 
 
-@mission_group.command(name="today", description="See today's mini mission.")
+@mission_group.command(name="today", description="See today's mini mission and who's done it.")
 async def mission_today(inter: discord.Interaction):
     ch = db.current_challenge(inter.guild_id)
     m = game.open_mission(db, ch, game.now_local()) if ch else None
     if not m:
         return await deny(inter, "No mini mission open right now.")
-    await inter.response.send_message(embed=mission_embed(m), ephemeral=True)
+    e = mission_embed(m)
+    done = db.mission_done_by(ch.id, date.fromisoformat(m["day"]))
+    players = {p["user_id"] for p in db.players(ch.id)}
+    done = [(u, p) for u, p in done if u in players]
+    extra = game.mission_bonus(m)
+    names = [f"<@{u}>" + (" 🌟" if extra and p >= extra[0] else "") for u, p in done]
+    value = " ".join(names) if names else "Nobody yet. Be the first!"
+    if len(value) > 1024:
+        value = mentions((u for u, _ in done), 1024)
+    e.add_field(name=f"✅ Done so far ({len(done)} of {len(players)})", value=value, inline=False)
+    if extra and done:
+        e.set_footer(text=f"{e.footer.text} · 🌟 = did the bonus too")
+    await inter.response.send_message(embed=e, ephemeral=True)
 
 
 @mission_group.command(name="done", description="Mark today's mini mission done. Add a photo if you have one!")

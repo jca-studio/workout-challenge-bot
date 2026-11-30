@@ -1418,3 +1418,35 @@ def test_roundup_keeps_emoji_per_box_low_so_discord_doesnt_cut_it_off():
     text = grid(embeds)
     assert all(f"<@{uid}>" in text for uid in ids)  # nobody dropped
     assert all(len(page) <= 10 for page in main.message_pages(embeds))
+
+
+def test_mission_today_shows_who_has_done_it(monkeypatch):
+    db = main.db
+    guild = FakeGuild()
+    guild.id = 56
+    db.set_settings(56, 10, 11, None)
+    db.import_missions(56, "Day,Mission,Points\nMunchie Monday,Share a recipe (bonus: 0.5 total if you make it),0.25\n")
+    ch = db.create_challenge(56, "Who", date(2030, 4, 1), date(2030, 4, 30), 99)
+    for uid in (2401, 2402, 2403):
+        db.join(ch.id, uid)
+    db.update_challenge(ch.id, status="active", mode="individual")
+    ch = db.get_challenge(ch.id)
+    monkeypatch.setattr(game, "now_local", lambda: at(date(2030, 4, 1), 9))
+    m = game.pick_mission(db, ch, date(2030, 4, 1)) if hasattr(game, "pick_mission") else None
+    if m is None or not game.open_mission(db, ch, game.now_local()):
+        asyncio.new_event_loop().run_until_complete(main.run_jobs(guild, ch, at(date(2030, 4, 1), 9)))
+    m = game.open_mission(db, ch, game.now_local())
+    assert m
+    db.complete_mission(ch.id, 2402, date.fromisoformat(m["day"]), 0.25, None)
+    db.complete_mission(ch.id, 2401, date.fromisoformat(m["day"]), 0.5, "photo")
+
+    resp = []
+
+    class R:
+        async def send_message(self, content=None, **kw):
+            resp.append(kw)
+    inter = SimpleNamespace(guild_id=56, guild=guild, user=SimpleNamespace(id=2403), response=R())
+    asyncio.new_event_loop().run_until_complete(main.mission_today.callback(inter))
+    field = resp[0]["embed"].fields[-1]
+    assert field.name == "✅ Done so far (2 of 3)"
+    assert field.value.startswith("<@2402>") and "<@2401> 🌟" in field.value

@@ -413,6 +413,12 @@ class DB:
             self._x("INSERT INTO mission_completions VALUES (?,?,?,?,NULL,?) ON CONFLICT DO UPDATE SET points=excluded.points",
                     (challenge_id, user_id, day.isoformat(), points, datetime.now(UTC).isoformat()))
 
+    def mission_done_by(self, challenge_id: int, day: date) -> list[tuple[int, float]]:
+        """Who did the mini mission for this day, in the order they did it, with their points."""
+        rows = self.conn.execute("SELECT user_id, points FROM mission_completions WHERE challenge_id=? AND day=? "
+                                 "ORDER BY created_at", (challenge_id, day.isoformat()))
+        return [(r[0], r[1]) for r in rows]
+
     def mission_completions(self, challenge_id: int, user_id: int) -> list[tuple[date, float]]:
         rows = self.conn.execute("SELECT day, points FROM mission_completions WHERE challenge_id=? AND user_id=?",
                                  (challenge_id, user_id))
