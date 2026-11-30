@@ -1539,7 +1539,17 @@ def roundup_embeds(ch: Challenge, day: date) -> list[discord.Embed]:
         m_pts = game.mission_points_through(db, ch, uid, week, day)
         missions = (f"{'🟪' * len(done)} Mini missions (+{fmt(m_pts)})" if done else "Mini missions: none yet")
         total = pw.points + m_pts
-        perfect = f"\n⚡ Perfect week (+{fmt(config.PERFECT_WEEK_BONUS)})" if pw.perfect else ""
+        # one mark per week of the challenge: ⚡ perfect, ❌ missed, ⬜ not done yet (this week: ⚡ once it's perfect)
+        marks = []
+        for w, wk in zip(weeks, pws):
+            if wk.perfect:
+                marks.append("⚡")
+            elif w.number < week.number or week_over:
+                marks.append("❌")
+            else:
+                marks.append("⬜")
+        marks += ["⬜"] * (len(weeks) - len(marks))
+        perfect = f"\n{''.join(marks)} Perfect weeks (+{fmt(config.PERFECT_WEEK_BONUS)} each)"
         rows.append((total, f"**<@{uid}>** · {fmt(total)} pts\n{goals}\n{missions}{perfect}"))
     rows.sort(key=lambda r: -r[0])
     title = f"Week {week.number} so far" if not week_over else f"Week {week.number} goals"

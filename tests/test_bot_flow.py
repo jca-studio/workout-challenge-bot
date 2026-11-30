@@ -149,7 +149,7 @@ def test_month_of_jobs(monkeypatch):
     week_end = next(r for r in roundups if r[0].title.startswith("🏆 Week 2 final"))
     block = week_end[1].description.split("**<@1>**")[1].split("\n\n")[0]
     assert block.startswith(" · ") and " pts\n✅✅✅ Work out\n✅✅✅✅✅✅✅ Brush teeth\n✅✅✅✅✅✅✅ Veggies\n" in block
-    assert block.endswith("\n⚡ Perfect week (+1)")  # perfect: 3 goals + bonus, on its own line under missions
+    assert block.endswith("\n⚡⚡⬜⬜⬜ Perfect weeks (+1 each)")  # weeks 1-2 perfect; 5 weeks in all
     print("\n" + week_end[0].title + "\n" + week_end[0].fields[-1].value + "\n\n" + week_end[1].description)
     assert any("Cue the fanfare" in t for t in texts)
     assert any("<@9>" in t and "check in" in t for t in texts)  # DMs off -> channel ping
@@ -1391,3 +1391,5 @@ def test_roundup_shows_mini_missions_per_player(monkeypatch):
     assert "· 1.08 pts" in mine  # Barre 1/3 = 0.33 + 0.75 missions
     assert "Mini missions: none yet" in grid.split("<@2202>")[1]
     assert grid.index("<@2201>") < grid.index("<@2202>")
+    later = main.roundup_embeds(ch, date(2026, 11, 30))[1].description
+    assert "❌⬜⬜⬜⬜ Perfect weeks (+1 each)" in later.split("<@2202>")[1]  # week 1 missed, 4 to go
