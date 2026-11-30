@@ -1540,7 +1540,9 @@ def roundup_embeds(ch: Challenge, day: date) -> list[discord.Embed]:
         # mini missions done this week, through the roundup's day
         done = [p for d, p in db.mission_completions(ch.id, uid) if week.start <= d <= day]
         m_pts = game.mission_points_through(db, ch, uid, week, day)
-        missions = (f"{'🟪' * len(done)} Mini missions (+{fmt(m_pts)})" if done else "Mini missions: none yet")
+        # one square per day of the week: 🟪 a mini mission done, ⬜ not (yet)
+        squares = "🟪" * min(len(done), week.days) + "⬜" * max(0, week.days - len(done))
+        missions = f"{squares} Mini missions" + (f" (+{fmt(m_pts)})" if done else "")
         total = pw.points + m_pts
         # one mark per week of the challenge: ⚡ perfect, ❌ missed, ⬜ not done yet (this week: ⚡ once it's perfect)
         marks = []
