@@ -376,7 +376,7 @@ async def do_mission(uid):
     i = inter(uid)
     await main.mission_done.callback(i, photo=None)
     r = last_reply(i)
-    if r.startswith("⚡") and m:
+    if r.startswith("🟪") and m:
         TRUTH_MISSIONS[uid][date.fromisoformat(m["day"])] = m["points"]
     elif not r.startswith("You already"):
         REJECTED.append((NAMES[uid], "mission", r))

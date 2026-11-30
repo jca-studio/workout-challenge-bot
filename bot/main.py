@@ -124,7 +124,7 @@ async def log_checkin(ch: Challenge, user: discord.abc.User, goal: Goal, day: da
         msg += "\nThat goal is done for the week. 💪🏾"
         pw = game.player_week(db, ch, user.id, week)
         if pw.perfect:
-            msg += f"\n✨ **Perfect week!** That's a +{fmt(config.PERFECT_WEEK_BONUS)} bonus this week."
+            msg += f"\n⚡ **Perfect week!** That's a +{fmt(config.PERFECT_WEEK_BONUS)} bonus this week."
     return msg
 
 
@@ -347,7 +347,7 @@ def signup_embed(guild: discord.Guild, ch: Challenge, closed: bool = False) -> d
         f"**Perfect week** (all 3 goals hit): **+{fmt(config.PERFECT_WEEK_BONUS)} bonus "
         f"point{'' if config.PERFECT_WEEK_BONUS == 1 else 's'}**.\n"
         "**Team bonus:** if every teammate has a perfect week, the team gets **+1 point per player** that week."))
-    e.add_field(name="⚡ Mini missions", inline=False, value=(
+    e.add_field(name="🟪 Mini missions", inline=False, value=(
         f"A new one posts every morning at {hour_label(config.MISSION_POST_HOUR)} {tz}"
         + (f" in {mission_channel(guild).mention}. " if mission_channel(guild) else ". ")
         + 
@@ -805,7 +805,7 @@ def proof_feedback_embed(guild: discord.Guild) -> discord.Embed:
     e.add_field(name=f"💌 Tap the {hour_label(config.REMINDER_HOUR)} reminder", inline=False, value=(
         "If you haven't checked in by then, I'll DM you a button for each goal you still need. Tap the ones "
         "you did."))
-    e.add_field(name="⚡ Mini missions", inline=False, value=(
+    e.add_field(name="🟪 Mini missions", inline=False, value=(
         f"Post a photo in {missions.mention if missions else where} and tap **Today's mini mission**, "
         "or use `/mission done`. You have 24 hours from when it posts."))
     e.add_field(name="⏳ Deadlines", inline=False, value=(
@@ -1356,7 +1356,7 @@ async def on_message(message: discord.Message):
         mday = date.fromisoformat(m["day"])
         extra = game.mission_bonus(m)
         if mday not in done:
-            buttons.append(discord.ui.Button(label="Today's mini mission", emoji="⚡",
+            buttons.append(discord.ui.Button(label="Today's mini mission", emoji="🟪",
                                              style=discord.ButtonStyle.success,
                                              custom_id=f"mb:p:{message.author.id}:m:{m['day']}"))
         if extra and done.get(mday, 0) < extra[0]:
@@ -1394,7 +1394,7 @@ async def mission_done(inter: discord.Interaction, photo: discord.Attachment | N
     if photo:
         proof = channel(inter.guild, "proof_channel_id")
         if proof:
-            posted = await proof.send(f"⚡ {inter.user.mention} did the mini mission!", file=await photo.to_file())
+            posted = await proof.send(f"🟪 {inter.user.mention} did the mini mission!", file=await photo.to_file())
             proof_url = posted.jump_url
     if bonus and not photo:
         return await inter.followup.send("The bonus needs a photo. Run `/mission done` again with `bonus` on and a "
@@ -1419,14 +1419,14 @@ def complete_mission(ch: Challenge, user_id: int, proof_url: str | None, day: da
     pts = extra[0] if bonus else m["points"]
     if not db.complete_mission(ch.id, user_id, day_m, pts, proof_url):
         if bonus and db.upgrade_mission(ch.id, user_id, day_m, pts, proof_url):
-            return f"⚡ Bonus done! This mini mission is now worth **{fmt(pts)}** pts total."
+            return f"🟪 Bonus done! This mini mission is now worth **{fmt(pts)}** pts total."
         return "You already did this one."
     earned = min(pts, left)
     if bonus:
-        return f"⚡ Mini mission + bonus done: **+{fmt(earned)}** pts."
+        return f"🟪 Mini mission + bonus done: **+{fmt(earned)}** pts."
     tip = (f"\nDid the bonus too? Post a photo in the proof channel and tap **Mini mission + bonus** for "
            f"{fmt(extra[0])} total." if extra else "")
-    return f"⚡ Mini mission done: **+{fmt(earned)}** pts.{tip}"
+    return f"🟪 Mini mission done: **+{fmt(earned)}** pts.{tip}"
 
 
 async def post_mission(guild: discord.Guild, day: date, m) -> bool:
@@ -1445,7 +1445,7 @@ async def post_mission(guild: discord.Guild, day: date, m) -> bool:
 
 
 def mission_embed(m) -> discord.Embed:
-    e = discord.Embed(title=f"⚡ {m['theme']}", description=f"**{m['text']}**", color=GOLD)
+    e = discord.Embed(title=f"🟪 {m['theme']}", description=f"**{m['text']}**", color=GOLD)
     extra = game.mission_bonus(m)
     e.add_field(name="Points", value=fmt(m["points"]) + (f" · **{fmt(extra[0])} total with the bonus** (photo)"
                                                           if extra else ""))
@@ -1512,7 +1512,7 @@ async def mystats(inter: discord.Interaction):
     pw = s.player_weeks[inter.user.id][week.number - 1]
     e = discord.Embed(title=f"Week {week.number} ({pretty(week.start)} – {pretty(week.end)})", color=PINK,
                       description="\n".join(lines) or "No approved goals yet.")
-    e.add_field(name="This week", value=f"{fmt(pw.points)} pts" + (" ✨ perfect so far" if pw.perfect else ""))
+    e.add_field(name="This week", value=f"{fmt(pw.points)} pts" + (" ⚡ perfect so far" if pw.perfect else ""))
     used = game.mission_points_this_week(db, ch, inter.user.id, today)
     cap = f" / {fmt(config.MISSION_WEEKLY_CAP)}" if config.MISSION_WEEKLY_CAP > 0 else ""
     e.add_field(name="Mini missions this week", value=f"{fmt(used)}{cap} pts")
@@ -1533,12 +1533,12 @@ def roundup_embeds(ch: Challenge, day: date) -> list[discord.Embed]:
     rows = []
     for uid, pws in s.player_weeks.items():
         pw = pws[-1]
-        star = " ✨" if pw.perfect else ""
+        star = " ⚡" if pw.perfect else ""
         goals = "\n".join(f"{progress_bar(g.days_done, g.target)} {g.name[:60]}" for g in pw.goals) or "no goals yet"
         # mini missions done this week, through the roundup's day
         done = [p for d, p in db.mission_completions(ch.id, uid) if week.start <= d <= day]
         m_pts = game.mission_points_through(db, ch, uid, week, day)
-        missions = (f"{'⚡' * len(done)} Mini missions (+{fmt(m_pts)})" if done else "⚡ Mini missions: none yet")
+        missions = (f"{'🟪' * len(done)} Mini missions (+{fmt(m_pts)})" if done else "Mini missions: none yet")
         total = pw.points + m_pts
         rows.append((total, f"**<@{uid}>** · {fmt(total)} pts{star}\n{goals}\n{missions}"))
     rows.sort(key=lambda r: -r[0])
@@ -1557,7 +1557,7 @@ def roundup_embeds(ch: Challenge, day: date) -> list[discord.Embed]:
         e = discord.Embed(title=title if i == 0 else f"{title} (cont.)",
                           description=text if rows else "Nobody's playing yet.", color=GOLD)
         out.append(e)
-    out[-1].set_footer(text="Week points include partial credit, the perfect week bonus ✨ and mini missions ⚡"
+    out[-1].set_footer(text="Week points include partial credit, the perfect week bonus ⚡ and mini missions 🟪"
                        + ("" if week_over else f". Late check-ins for this week still count until {last_day()} midnight."))
     return out
 
@@ -1576,10 +1576,10 @@ def standings_embed(ch: Challenge, through_week: int | None, title: str) -> disc
     rows = []
     for i, (uid, total) in enumerate(s.ranked_players()[:15], 1):
         last = s.player_weeks[uid][-1] if s.weeks else None
-        star = " ✨" if last and last.perfect else ""
+        star = " ⚡" if last and last.perfect else ""
         rows.append(f"{i}. <@{uid}>: {fmt(total)}{star}")
     e.add_field(name="Players", value="\n".join(rows) or "—", inline=False)
-    e.set_footer(text=f"✨ = perfect week (+{fmt(config.PERFECT_WEEK_BONUS)})")
+    e.set_footer(text=f"⚡ = perfect week (+{fmt(config.PERFECT_WEEK_BONUS)})")
     return e
 
 
@@ -1885,7 +1885,7 @@ async def handle_proof_button(inter: discord.Interaction, owner: int, what: str,
     else:
         result = complete_mission(ch, owner, proof_url, date.fromisoformat(ref), bonus=(what == "mb"))
         await inter.response.send_message(result, ephemeral=True)
-    if result.startswith(("Logged", "⚡")):
+    if result.startswith(("Logged", "🟪")):
         try:
             await inter.message.edit(**proof_reply_after_tap(inter.message, (getattr(inter, "data", None) or {}).get("custom_id", ""),
                                                             result.splitlines()[0]))
@@ -1900,8 +1900,8 @@ PROOF_DONE = "All set for this photo. 💪"
 
 def proof_reply_after_tap(message, tapped: str, result_line: str) -> dict:
     """Swap the question for what she logged, and keep only the buttons that are still open."""
-    logged = [l for l in (message.content or "").splitlines() if l.startswith(("✅", "⚡"))]
-    logged.append(result_line if result_line.startswith("⚡") else f"✅ {result_line}")
+    logged = [l for l in (message.content or "").splitlines() if l.startswith(("✅", "🟪", "⚡"))]
+    logged.append(result_line if result_line.startswith("🟪") else f"✅ {result_line}")
     parts = tapped.split(":")
     gone = {tapped}
     if len(parts) > 4 and parts[3] == "mb":  # the bonus covers the base mission too

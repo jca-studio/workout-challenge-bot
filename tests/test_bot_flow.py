@@ -135,8 +135,8 @@ def test_month_of_jobs(monkeypatch):
     assert ch.status == "finished"
     assert any(kw.get("embeds") and kw["embeds"][0].title.endswith("is officially ON!") for _, kw in guild.ann.sent)
     # 31 missions, all in the mini mission channel, none in the announce channel
-    assert len(missions) == 31 and all(e.title.startswith("⚡") for e in missions)
-    assert not any(e.title.startswith("⚡") for e in embeds)
+    assert len(missions) == 31 and all(e.title.startswith("🟪") for e in missions)
+    assert not any(e.title.startswith("🟪") for e in embeds)
     # a roundup every morning from Dec 2 to Dec 31, plus the last week's final on Jan 1 before the crowning
     assert len(roundups) == 31
     finals = [r[0].title for r in roundups if "final" in r[0].title]
@@ -147,7 +147,7 @@ def test_month_of_jobs(monkeypatch):
     assert "**<@1>** · " in first[1].description and "✅⬜ Work out\n✅⬜⬜⬜ Brush teeth" in first[1].description
     assert "**<@9>** · 0 pts\n⬜⬜ Work out\n⬜⬜⬜⬜ Brush teeth\n⬜⬜⬜⬜ Veggies" in first[1].description
     week_end = next(r for r in roundups if r[0].title.startswith("🏆 Week 2 final"))
-    assert ("**<@1>** · 4 pts ✨\n✅✅✅ Work out\n✅✅✅✅✅✅✅ Brush teeth\n✅✅✅✅✅✅✅ Veggies"
+    assert ("**<@1>** · 4 pts ⚡\n✅✅✅ Work out\n✅✅✅✅✅✅✅ Brush teeth\n✅✅✅✅✅✅✅ Veggies"
             in week_end[1].description)  # perfect: 3 goals + bonus
     print("\n" + week_end[0].title + "\n" + week_end[0].fields[-1].value + "\n\n" + week_end[1].description)
     assert any("Cue the fanfare" in t for t in texts)
@@ -242,7 +242,7 @@ def test_signup_post_has_rules_players_and_deadline():
         db.join(ch.id, uid)
     e = main.signup_embed(guild, ch)
     names = [f.name for f in e.fields]
-    assert names[:7] == ["🎯 Goals", "💪🏾 Teams or solo", "📸 Checking in", "💋 Points", "⚡ Mini missions",
+    assert names[:7] == ["🎯 Goals", "💪🏾 Teams or solo", "📸 Checking in", "💋 Points", "🟪 Mini missions",
                          "🍑 Weekly schedule", "🏆 Prizes"]
     assert names[-1] == "👯‍♀️ Signed up (3)" and "<@202>" in e.fields[-1].value
     assert "Sign up by Fri Feb 26 at 11:59 p.m. ET" in e.description
@@ -728,7 +728,7 @@ def test_lead_up_warning_overview_removal_and_kickoff(monkeypatch):
     assert "It's **team mode**" in kickoff[0].description
     assert [e.title for e in kickoff[1:]] == ["✅ How to check in and track your progress", "⌨️ Commands to know"]
     # the kickoff goes out before day one's mini mission
-    assert guild.missions.sent and guild.missions.sent[0][1]["embed"].title.startswith("⚡")
+    assert guild.missions.sent and guild.missions.sent[0][1]["embed"].title.startswith("🟪")
 
 
 def test_feedback_form_reaches_owner(monkeypatch):
@@ -1309,9 +1309,9 @@ def test_proof_reply_shows_what_was_logged_and_whats_left():
 
     # the bonus takes both mission buttons with it
     msg2 = SimpleNamespace(content=out["content"], components=[SimpleNamespace(children=out["view"].children)])
-    out2 = main.proof_reply_after_tap(msg2, "mb:p:1:mb:2031-11-03", "⚡ Mini mission + bonus done: **+0.5** pts.")
+    out2 = main.proof_reply_after_tap(msg2, "mb:p:1:mb:2031-11-03", "🟪 Mini mission + bonus done: **+0.5** pts.")
     assert out2["content"].splitlines()[:2] == ["✅ Logged **Gym** for Mon Nov 3. ✅⬜⬜",
-                                                "⚡ Mini mission + bonus done: **+0.5** pts."]
+                                                "🟪 Mini mission + bonus done: **+0.5** pts."]
     assert [b.label for b in out2["view"].children] == ["Water"]
 
     msg3 = SimpleNamespace(content=out2["content"], components=[SimpleNamespace(children=out2["view"].children)])
@@ -1386,7 +1386,7 @@ def test_roundup_shows_mini_missions_per_player(monkeypatch):
 
     grid = main.roundup_embeds(ch, date(2026, 11, 24))[1].description
     mine = grid.split("<@2201>")[1].split("\n\n")[0]
-    assert "⚡⚡ Mini missions (+0.75)" in mine
+    assert "🟪🟪 Mini missions (+0.75)" in mine
     assert "· 1.08 pts" in mine  # Barre 1/3 = 0.33 + 0.75 missions
-    assert "⚡ Mini missions: none yet" in grid.split("<@2202>")[1]
+    assert "Mini missions: none yet" in grid.split("<@2202>")[1]
     assert grid.index("<@2201>") < grid.index("<@2202>")
