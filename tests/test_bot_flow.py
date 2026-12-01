@@ -1450,3 +1450,158 @@ def test_mission_today_shows_who_has_done_it(monkeypatch):
     field = resp[0]["embed"].fields[-1]
     assert field.name == "✅ Done so far (2 of 3)"
     assert field.value.startswith("<@2402>") and "<@2401> 🌟" in field.value
+
+
+# ---------- per-server settings ----------
+
+def test_upgrade_keeps_existing_servers_settings(tmp_path, monkeypatch):
+    import sqlite3
+    from bot.db import DB
+    path = str(tmp_path / "old.db")
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE guild_settings (guild_id INTEGER PRIMARY KEY, announce_channel_id INTEGER, "
+                "proof_channel_id INTEGER, commissioner_role_id INTEGER, mission_channel_id INTEGER)")
+    old.execute("INSERT INTO guild_settings VALUES (500, 1, 2, NULL, NULL)")
+    old.commit()
+    old.close()
+    monkeypatch.delenv("TEAM_NAMES", raising=False)
+    monkeypatch.setenv("TIMEZONE", "America/Los_Angeles")
+    monkeypatch.setenv("MISSION_POST_HOUR", "3")
+    d = DB(path)
+    ov = d.overrides(500)
+    assert ov["TEAM_NAMES"] == "Bad Bitches,Muscle Mamis" and ov["TIMEZONE"] == "America/Los_Angeles"
+    assert ov["MISSION_POST_HOUR"] == "3" and ov["TOP_SCORER_ROLE_NAME"] == "That Girl"
+    d.set_settings(501, 1, 2, None)  # a new server after the upgrade gets the neutral defaults
+    assert d.overrides(501) == {}
+    config.activate(config.parse_overrides(ov))
+    try:
+        assert config.TEAM_NAMES == ("Bad Bitches", "Muscle Mamis") and str(config.TZ) == "America/Los_Angeles"
+    finally:
+        config.activate(None)
+    assert config.TEAM_NAMES == ("Team Hustle", "Team Grind")
+
+
+def test_settings_set_view_reset():
+    db = main.db
+    run = asyncio.new_event_loop().run_until_complete
+    guild = FakeGuild()
+    guild.id = 80
+    db.set_settings(80, 10, 11, None)
+
+    def commish():
+        i = fake_inter(guild, 99)
+        i.guild_id = 80
+        return i
+    orig = main.is_commish
+    main.is_commish = lambda inter: True
+    try:
+        a = commish()
+        run(main.settings_set.callback(a, "TEAM_NAMES", "Sweat Squad, Glow Gang"))
+        assert "Sweat Squad vs Glow Gang" in a.response.sent[0][0]
+        b = commish()
+        run(main.settings_set.callback(b, "TIMEZONE", "pacific (los angeles)"))
+        assert "America/Los_Angeles" in b.response.sent[0][0]
+        bad = commish()
+        run(main.settings_set.callback(bad, "ROUNDUP_HOUR", "25"))
+        assert "That didn't work" in bad.response.sent[0][0] and "0 to 23" in bad.response.sent[0][0]
+        bad2 = commish()
+        run(main.settings_set.callback(bad2, "TEAM_NAMES", "Only One"))
+        assert "two different team names" in bad2.response.sent[0][0]
+        v = commish()
+        run(main.settings_view.callback(v))
+        e = v.response.sent[0][1]["embed"]
+        basics = e.fields[0].value
+        assert "✏️ Time zone: **America/Los_Angeles**" in basics and "✏️ Team names: **Sweat Squad vs Glow Gang**" in basics
+        assert "Daily roundup hour: **5 a.m.**" in e.fields[1].value
+        r = commish()
+        run(main.settings_reset.callback(r, "TEAM_NAMES"))
+        assert "Team Hustle vs Team Grind" in r.response.sent[0][0]
+        assert db.overrides(80) == {"TIMEZONE": "America/Los_Angeles"}
+        r2 = commish()
+        run(main.settings_reset.callback(r2, None))
+        assert db.overrides(80) == {}
+    finally:
+        main.is_commish = orig
+        config.activate(None)
+
+
+def test_each_server_runs_on_its_own_clock_and_names(monkeypatch):
+    """Two servers in different time zones: each gets its mini mission at 3 a.m. its own time, its own team
+    names, and its own perfect week bonus, from the same scheduler tick."""
+    from datetime import datetime as dt, timezone as tzmod
+    db = main.db
+    start = date(2032, 3, 7)
+    servers = {}
+    for gid, tz, names, bonus in ((81, "America/New_York", "East Side, West Side", "1"),
+                                  (82, "America/Los_Angeles", "Sun, Moon", "2")):
+        db.set_settings(gid, 10, 11, None)
+        db.set_override(gid, "TIMEZONE", tz)
+        db.set_override(gid, "TEAM_NAMES", names)
+        db.set_override(gid, "PERFECT_WEEK_BONUS", bonus)
+        db.import_missions(gid, CSV)
+        ch = db.create_challenge(gid, f"C{gid}", start, start + timedelta(days=27), 99)
+        for uid in range(gid * 100, gid * 100 + 8):
+            db.join(ch.id, uid)
+            db.set_goals(ch.id, uid, [("Run", 3), ("Read", 5), ("Sleep", 7)], False)
+        g = FakeGuild()
+        g.id = gid
+        g.ann = EditableChannel(10)
+        servers[gid] = (g, ch)
+    monkeypatch.setattr(discord.utils, "get", lambda roles, name: next((r for r in roles if r.name == name), None))
+    monkeypatch.setattr(main.bot, "get_guild", lambda gid: servers[gid][0] if gid in servers else None)
+    monkeypatch.setattr(main, "channel", lambda g, key: g.ann)
+    monkeypatch.setattr(main.db, "all_guild_ids", lambda: list(servers))
+    run = asyncio.new_event_loop().run_until_complete
+
+    def tick(utc_hour):
+        moment = dt(2032, 3, 7, utc_hour, 5, tzinfo=tzmod.utc)
+        monkeypatch.setattr(game, "now_local", lambda: moment.astimezone(config.TZ))
+        run(main.scheduler.coro())
+
+    def missions_posted(gid):
+        return sum(1 for c, _ in servers[gid][0].ann.sent if c and "Today's mini mission" in c)
+
+    tick(8)   # 3 a.m. Eastern = midnight Pacific
+    assert missions_posted(81) == 1 and missions_posted(82) == 0
+    assert db.get_challenge(servers[81][1].id).status == "active"
+    assert set(db.teams(servers[81][1].id).values()) == {"East Side", "West Side"}
+    tick(11)  # 3 a.m. Pacific
+    assert missions_posted(82) == 1 and missions_posted(81) == 1
+    assert set(db.teams(servers[82][1].id).values()) == {"Sun", "Moon"}
+    config.activate(None)
+    assert config.TEAM_NAMES == ("Team Hustle", "Team Grind")
+
+    # perfect week bonus comes from each server's own setting
+    for gid, expect in ((81, 1), (82, 2)):
+        ch = db.get_challenge(servers[gid][1].id)
+        uid = gid * 100
+        for goal in db.goals(ch.id, uid):
+            for k in range(7):
+                db.add_checkin(goal.id, uid, start + timedelta(days=k), None)
+        main.use_server(gid)
+        pw = game.standings(db, ch, 1).player_weeks[uid][0]
+        assert pw.perfect and pw.bonus == expect
+    config.activate(None)
+
+
+def test_dm_button_uses_its_servers_settings(monkeypatch):
+    db = main.db
+    db.set_settings(83, 10, 11, None)
+    db.set_override(83, "TIMEZONE", "Asia/Tokyo")
+    ch = db.create_challenge(83, "Tokyo", date(2032, 5, 1), date(2032, 5, 28), 99)
+    db.join(ch.id, 8300)
+    db.set_goals(ch.id, 8300, [("Run", 3), ("Read", 5), ("Sleep", 7)], False)
+    goal = db.goals(ch.id, 8300)[0]
+    assert main.guild_for_button("yes", ["mb", "yes", str(goal.id), "2032-05-02"]) == 83
+    assert main.guild_for_button("vote", ["mb", "vote", str(ch.id), "teams"]) == 83
+    assert main.guild_for_button("who", ["mb", "who", "999999"]) is None
+    seen = {}
+
+    async def fake_reminder(inter, goal_id, day, yes):
+        seen["tz"] = str(config.TZ)
+    monkeypatch.setattr(main, "handle_reminder", fake_reminder)
+    inter = SimpleNamespace(type=discord.InteractionType.component, guild_id=None, guild=None,
+                            data={"custom_id": f"mb:yes:{goal.id}:2032-05-02"}, user=SimpleNamespace(id=8300))
+    asyncio.new_event_loop().run_until_complete(main.on_interaction(inter))
+    assert seen["tz"] == "Asia/Tokyo"
+    config.activate(None)
