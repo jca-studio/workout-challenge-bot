@@ -1,4 +1,4 @@
-# Bad Bitches vs Muscle Mamis: the Discord bot
+# Workout Challenge: the Discord bot
 
 Runs the monthly accountability challenge inside Discord. Players join, set 3 goals, check in with photos, do daily mini missions, and the bot does all the scoring, reminders, standings and crowning.
 
@@ -42,10 +42,10 @@ Create a private repo and upload this folder.
 In Discord, an admin runs:
 
 ```
-/setup announce_channel:#challenge proof_channel:#proof mission_channel:#mini-missions commissioner_role:@Commissioner
+/setup announce_channel:#challenge proof_channel:#proof mission_channel:#mini-missions commissioner_role:@Commissioner timezone:Pacific (Los Angeles)
 ```
 
-This loads the 59 mini missions from `data/missions.csv`. The mission channel is optional; without it, missions post in the announce channel. The commissioner role is optional: anyone with Manage Server can already run commissioner commands.
+This loads the 59 mini missions from `data/missions.csv`. Pick your group's time zone so reminders and daily posts land at the right local time (it defaults to Eastern). Then set your team names with `/settings set setting:Team names value:Team A, Team B`. The mission channel is optional; without it, missions post in the announce channel. The commissioner role is optional: anyone with Manage Server can already run commissioner commands.
 
 ---
 
@@ -76,7 +76,7 @@ This loads the 59 mini missions from `data/missions.csv`. The mission channel is
 
 **Team or individual:** a majority vote or the commissioner's call, whichever comes first, settles it right away. If neither happens by midnight, the side with more votes wins. If the vote is tied or nobody votes, 8 or more players makes teams and fewer is individual. To decide and make teams right away, use `/challenge lock mode:teams` or `mode:individual`.
 
-### What the bot does on its own each day (Eastern time by default)
+### What the bot does on its own each day (in your server's time zone; times can be changed with `/settings`)
 
 - **3 a.m.:** posts the day's mini mission in the mission channel, from that day's theme. About once a week it's a Random Mix-Up mission instead. Photos posted in the mission channel get a "Today's mini mission" button.
 - **5 a.m.:** posts a daily roundup of yesterday in the announce channel: the leaderboard, plus each player's progress on each goal this week (✅ for each day she hit it, ⬜ for days still to go). Sunday's roundup is the week's final standings.
@@ -127,35 +127,44 @@ Discord doesn't let bots rename the server owner. If the owner wins, the bot say
 
 ---
 
-## Settings for rules the group is still deciding
+## Settings (per server)
 
-Change these in Railway's **Variables**. The bot restarts with the new value.
+Every server that adds the bot has its own settings: time zone, team names, schedule and rules. Admins (Manage Server) and commissioners change them in Discord:
 
-| Variable | Default | Options |
+- `/settings view` shows everything, with ✏️ next to anything this server changed.
+- `/settings set` changes one setting. Start typing in **setting** to pick it, then type the **value**.
+- `/settings reset` puts one setting (or all of them) back to the default.
+
+| Setting | Default | Options |
 | --- | --- | --- |
-| `PHOTO_MODE` | `optional` | `optional` (encouraged, never required), `required` (every goal), `per_goal` (the commissioner picks with `/commish photo`) |
-| `TEAM_MODE_MIN_PLAYERS` | `8` | Any number. Only used when the vote is tied or empty and the commissioner didn't pick |
-| `MODE_VOTE_HOUR` | `12` | 0–23, when the teams-or-individual vote posts the day before the start |
-| `MODE_DECIDE_HOUR` | `21` | 0–23, when the commissioner gets a reminder to make the call |
-| `MISSION_WEEKLY_CAP` | `0` | Most mini mission points per player per week (`0` = no cap) |
-| `PERFECT_WEEK_BONUS` | `1` | Bonus points for hitting all 3 goals in a week |
-| `TEAM_SCORE_AVERAGE` | `true` | `false` compares team totals instead of averages |
-| `TIMEZONE` | `America/New_York` | e.g. `America/Los_Angeles` |
-| `MISSION_POST_HOUR` | `3` | 0–23, when the kickoff and the daily mini mission post |
-| `REMINDER_HOUR` | `18` | 0–23, when the check-in reminder goes out |
-| `ROUNDUP_HOUR` | `5` | 0–23, when the daily roundup posts |
-| `STANDINGS_HOUR` | `5` | 0–23, when final standings post after the last day |
-| `SIGNUP_REMINDER_HOUR` | `10` | 0–23, when the daily sign-up reminder posts |
-| `OVERVIEW_HOUR` | `19` | 0–23, when the overview posts the night before the start |
-| `WARNING_HOUR` | `20` | 0–23, when the removal warning posts the night before the deadline |
-| `REMOVE_WITHOUT_GOALS` | `true` | `false` keeps players without goals instead of removing them |
-| `AUTO_APPROVE_AT_LOCK` | `true` | `false` makes the commissioner approve goals by hand |
-| `LATE_NIGHT_GRACE_HOUR` | `3` | Until this hour, photos can count for the day before |
-| `GOAL_NUDGE_DAYS` | `3` | How many days before the deadline to start DMing players without goals |
-| `TEAM_NAMES` | `Bad Bitches,Muscle Mamis` | Two names, separated by a comma |
-| `WINNER_ROLE_NAME` / `TOP_SCORER_ROLE_NAME` | `Challenge Champion` / `That Girl` | Any role name |
-| `CROWN_NICKNAMES` | `true` | `false` turns the nickname crowns off |
-| `WINNER_EMOJI` / `TOP_SCORER_EMOJI` | `👑` / `💎` | Any emoji |
+| Time zone | Eastern (`America/New_York`) | Any time zone, like `America/Los_Angeles` or `Europe/London` |
+| Team names | Team Hustle vs Team Grind | Two names, separated by a comma |
+| Week starts on | Sunday | Any day |
+| Photo proof | optional | `optional` (encouraged, never required), `required` (every goal), `per_goal` (the commissioner picks with `/commish photo`) |
+| Mini mission + kickoff hour | 3 a.m. | 0–23 |
+| Daily roundup hour | 5 a.m. | 0–23 |
+| Check-in reminder hour | 6 p.m. | 0–23 |
+| Final standings hour | 5 a.m. | 0–23 |
+| Sign-up reminder hour | 10 a.m. | 0–23 |
+| Night-before overview hour | 7 p.m. | 0–23 |
+| Missing-goals warning hour | 8 p.m. | 0–23 |
+| Teams-or-solo vote hour | noon | 0–23 |
+| Commissioner vote reminder hour | 9 p.m. | 0–23 |
+| Late-night grace | 3 a.m. | Until this hour, photos can count for the day before |
+| Players needed for teams (if the vote ties) | 8 | 2 or more |
+| Compare teams by average per player | on | `true` or `false` |
+| Perfect week bonus points | 1 | 0 or more |
+| Team perfect week bonus (per player) | 1 | 0 or more |
+| Mini mission points cap per week | 0 (no cap) | 0 or more |
+| Random Mix-Up mission chance | 0.15 (about once a week) | 0 to 1 |
+| Days before the deadline to DM players without goals | 3 | Any number |
+| Remove players without 3 goals at the deadline | on | `true` or `false` |
+| Approve goals automatically at the deadline | on | `true` or `false` |
+| Crown winners' nicknames | on | `true` or `false` |
+| Winner / top scorer role names | Challenge Champion / Top Scorer | Any role name |
+| Winner / top scorer emoji | 👑 / 💎 | Any emoji |
+
+**For whoever hosts the bot:** the same names as environment variables in Railway (`TIMEZONE`, `TEAM_NAMES`, `ROUNDUP_HOUR`, …) set the defaults for servers that haven't changed a setting. Servers that were set up before per-server settings existed kept the values they had at the upgrade (including their original team names), so changing Railway variables no longer affects them.
 
 ## Updating the mini missions
 
@@ -168,7 +177,7 @@ Change these in Railway's **Variables**. The bot restarts with the new value.
 
 ```
 pip install -r requirements.txt pytest
-python -m pytest                 # 90 tests, including a simulated month
+python -m pytest                 # 98 tests, including a simulated month
 python sim/simulate.py           # full season, hour by hour, 14 player personas; writes sim/transcript.md
 DISCORD_TOKEN=... python -m bot.main
 ```

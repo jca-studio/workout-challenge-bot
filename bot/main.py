@@ -26,6 +26,18 @@ os.makedirs(os.path.dirname(config.DATABASE_PATH) or ".", exist_ok=True)
 db = DB(config.DATABASE_PATH)
 
 
+def use_server(guild_id: int | None):
+    """Apply this server's /settings (time zone, team names, hours, ...) for the rest of the current task."""
+    config.activate(config.parse_overrides(db.overrides(guild_id)) if guild_id else None)
+
+
+async def _use_server_for_command(inter: discord.Interaction) -> bool:
+    use_server(inter.guild_id)
+    return True
+
+bot.tree.interaction_check = _use_server_for_command
+
+
 BUILT_IN_MISSIONS = os.path.join(os.path.dirname(__file__), "..", "data", "missions.csv")
 
 
@@ -154,15 +166,30 @@ def undo_checkin(ch: Challenge, user_id: int, goal: Goal, day: date) -> str:
 
 # ---------- setup ----------
 
+TIMEZONE_CHOICES_SETUP = [
+    ("Eastern (New York)", "America/New_York"), ("Central (Chicago)", "America/Chicago"),
+    ("Mountain (Denver)", "America/Denver"), ("Arizona (Phoenix)", "America/Phoenix"),
+    ("Pacific (Los Angeles)", "America/Los_Angeles"), ("Alaska (Anchorage)", "America/Anchorage"),
+    ("Hawaii (Honolulu)", "Pacific/Honolulu"), ("Atlantic (Halifax)", "America/Halifax"),
+    ("UK (London)", "Europe/London"), ("Central Europe (Paris)", "Europe/Paris"),
+    ("Eastern Europe (Athens)", "Europe/Athens"), ("India (Kolkata)", "Asia/Kolkata"),
+    ("Singapore", "Asia/Singapore"), ("Japan (Tokyo)", "Asia/Tokyo"),
+    ("Australia East (Sydney)", "Australia/Sydney"), ("Australia West (Perth)", "Australia/Perth"),
+    ("New Zealand (Auckland)", "Pacific/Auckland"), ("Brazil (São Paulo)", "America/Sao_Paulo"),
+    ("Mexico City", "America/Mexico_City"), ("South Africa (Johannesburg)", "Africa/Johannesburg"),
+]
+
 @bot.tree.command(description="Admins: set the channels the bot uses.")
 @app_commands.describe(announce_channel="Where sign-ups, daily roundups and standings go",
                        proof_channel="Where people post photos",
                        mission_channel="Where the daily mini mission is announced (optional; default: announce channel)",
-                       commissioner_role="Role that can run the challenge (optional)")
+                       commissioner_role="Role that can run the challenge (optional)",
+                       timezone="Your group's time zone, for reminders and daily posts (default: Eastern)")
+@app_commands.choices(timezone=[app_commands.Choice(name=n, value=v) for n, v in TIMEZONE_CHOICES_SETUP])
 @app_commands.default_permissions(manage_guild=True)
 async def setup(inter: discord.Interaction, announce_channel: discord.TextChannel,
                 proof_channel: discord.TextChannel, mission_channel: discord.TextChannel | None = None,
-                commissioner_role: discord.Role | None = None):
+                commissioner_role: discord.Role | None = None, timezone: str | None = None):
     first_setup = db.settings(inter.guild_id) is None
     db.set_settings(inter.guild_id, announce_channel.id, proof_channel.id,
                     commissioner_role.id if commissioner_role else None,
@@ -173,12 +200,154 @@ async def setup(inter: discord.Interaction, announce_channel: discord.TextChanne
             has_missions = db.import_missions(inter.guild_id, f.read())
     if first_setup:
         await notify_owner(f"⚙️ **{inter.guild.name}** ran `/setup`. {len(db.all_guild_ids())} servers set up so far.")
+    if timezone:
+        db.set_override(inter.guild_id, "TIMEZONE", timezone)
+    use_server(inter.guild_id)
     missions_in = mission_channel or announce_channel
     await inter.response.send_message(
         f"Set. Sign-ups and roundups in {announce_channel.mention}, proof in {proof_channel.mention}, "
         f"mini missions in {missions_in.mention}"
         + (f", commissioners: {commissioner_role.mention}" if commissioner_role else "")
-        + f". {has_missions} mini missions loaded.", ephemeral=True)
+        + f". {has_missions} mini missions loaded.\n"
+        f"🕒 Time zone: **{config.TZ}**. Teams: **{' vs '.join(config.TEAM_NAMES)}**. "
+        "Change these and the schedule with `/settings set`, and see everything with `/settings view`.",
+        ephemeral=True)
+
+
+# ---------- per-server settings ----------
+
+TIMEZONE_CHOICES = TIMEZONE_CHOICES_SETUP
+
+# key -> (label shown in /settings, hint for the value)
+SETTING_INFO = {
+    "TIMEZONE": ("Time zone", "e.g. America/Los_Angeles"),
+    "TEAM_NAMES": ("Team names", "two names, comma between: Team Sweat, Team Glow"),
+    "WEEK_START": ("Week starts on", "a day, e.g. sunday or monday"),
+    "MISSION_POST_HOUR": ("Mini mission + kickoff hour", "0–23 (3 = 3 a.m.)"),
+    "ROUNDUP_HOUR": ("Daily roundup hour", "0–23"),
+    "REMINDER_HOUR": ("Check-in reminder hour", "0–23 (18 = 6 p.m.)"),
+    "STANDINGS_HOUR": ("Final standings hour", "0–23"),
+    "SIGNUP_REMINDER_HOUR": ("Sign-up reminder hour", "0–23"),
+    "OVERVIEW_HOUR": ("Night-before overview hour", "0–23"),
+    "WARNING_HOUR": ("Missing-goals warning hour", "0–23"),
+    "MODE_VOTE_HOUR": ("Teams-or-solo vote hour", "0–23"),
+    "MODE_DECIDE_HOUR": ("Commissioner vote reminder hour", "0–23"),
+    "LATE_NIGHT_GRACE_HOUR": ("Late-night grace (photos count for yesterday until)", "0–23"),
+    "TEAM_MODE_MIN_PLAYERS": ("Players needed for teams (if the vote ties)", "2 or more"),
+    "TEAM_SCORE_AVERAGE": ("Compare teams by average per player", "true or false"),
+    "PHOTO_MODE": ("Photo proof", "optional, required or per_goal"),
+    "PERFECT_WEEK_BONUS": ("Perfect week bonus points", "e.g. 1"),
+    "TEAM_BONUS_PER_PLAYER": ("Team perfect week bonus (per player)", "e.g. 1"),
+    "MISSION_WEEKLY_CAP": ("Mini mission points cap per week", "0 = no cap"),
+    "MIXUP_CHANCE": ("Random Mix-Up mission chance", "0 to 1 (0.15 ≈ once a week)"),
+    "GOAL_NUDGE_DAYS": ("Days before the deadline to DM players without goals", "e.g. 3"),
+    "REMOVE_WITHOUT_GOALS": ("Remove players without 3 goals at the deadline", "true or false"),
+    "AUTO_APPROVE_AT_LOCK": ("Approve goals automatically at the deadline", "true or false"),
+    "CROWN_NICKNAMES": ("Crown winners' nicknames", "true or false"),
+    "WINNER_ROLE_NAME": ("Winner role name", "e.g. Challenge Champion"),
+    "TOP_SCORER_ROLE_NAME": ("Top scorer role name", "e.g. MVP"),
+    "WINNER_EMOJI": ("Winner emoji", "e.g. 👑"),
+    "TOP_SCORER_EMOJI": ("Top scorer emoji", "e.g. 💎"),
+}
+
+
+def setting_value_text(key: str) -> str:
+    attr, _ = config.OVERRIDABLE[key]
+    v = getattr(config, attr)
+    if key == "TIMEZONE":
+        return str(v)
+    if key == "TEAM_NAMES":
+        return " vs ".join(v)
+    if key == "WEEK_START":
+        return DAY_NAMES[v]
+    if key.endswith("_HOUR"):
+        return hour_label(v)
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if isinstance(v, float):
+        return fmt(v)
+    return str(v)
+
+
+def settings_embed(guild_id: int) -> discord.Embed:
+    mine = db.overrides(guild_id)
+    e = discord.Embed(title="⚙️ This server's settings", color=PINK, description=(
+        "Change one with `/settings set`. ✏️ marks a setting this server changed; the rest are defaults."))
+    for group, keys in (
+        ("Basics", ["TIMEZONE", "TEAM_NAMES", "WEEK_START", "PHOTO_MODE"]),
+        ("Schedule", [k for k in SETTING_INFO if k.endswith("_HOUR")]),
+        ("Rules", ["PERFECT_WEEK_BONUS", "TEAM_BONUS_PER_PLAYER", "MISSION_WEEKLY_CAP", "MIXUP_CHANCE",
+                   "TEAM_MODE_MIN_PLAYERS", "TEAM_SCORE_AVERAGE", "GOAL_NUDGE_DAYS", "REMOVE_WITHOUT_GOALS",
+                   "AUTO_APPROVE_AT_LOCK"]),
+        ("Winners", ["CROWN_NICKNAMES", "WINNER_ROLE_NAME", "TOP_SCORER_ROLE_NAME", "WINNER_EMOJI",
+                     "TOP_SCORER_EMOJI"]),
+    ):
+        e.add_field(name=group, inline=False, value="\n".join(
+            f"{'✏️ ' if k in mine else ''}{SETTING_INFO[k][0]}: **{setting_value_text(k)}**" for k in keys))
+    return e
+
+
+settings_group = app_commands.Group(name="settings", description="Admins: this server's time zone, team names and rules",
+                                    default_permissions=discord.Permissions(manage_guild=True))
+
+
+async def setting_autocomplete(inter: discord.Interaction, current: str):
+    cur = current.lower()
+    return [app_commands.Choice(name=label[:100], value=key) for key, (label, _) in SETTING_INFO.items()
+            if cur in label.lower() or cur in key.lower()][:25]
+
+
+@settings_group.command(name="view", description="See this server's settings.")
+async def settings_view(inter: discord.Interaction):
+    if not is_commish(inter):
+        return await deny(inter, "Only the commissioner can do that.")
+    use_server(inter.guild_id)
+    await inter.response.send_message(embed=settings_embed(inter.guild_id), ephemeral=True)
+
+
+@settings_group.command(name="set", description="Change one of this server's settings.")
+@app_commands.describe(setting="Which setting (start typing)", value="The new value")
+@app_commands.autocomplete(setting=setting_autocomplete)
+async def settings_set(inter: discord.Interaction, setting: str, value: str):
+    if not is_commish(inter):
+        return await deny(inter, "Only the commissioner can do that.")
+    if setting not in SETTING_INFO:
+        return await deny(inter, "Pick a setting from the list.")
+    value = value.strip()
+    if setting == "TIMEZONE":
+        value = dict((label.lower(), tz) for label, tz in TIMEZONE_CHOICES).get(value.lower(), value)
+    try:
+        config.parse_setting(setting, value)
+    except ValueError as e:
+        label, hint = SETTING_INFO[setting]
+        return await deny(inter, f"That didn't work for **{label}**: {e}. Try {hint}.")
+    db.set_override(inter.guild_id, setting, value)
+    use_server(inter.guild_id)
+    label, _ = SETTING_INFO[setting]
+    note = ""
+    ch = db.current_challenge(inter.guild_id)
+    if setting == "TEAM_NAMES" and ch and ch.mode == "teams":
+        note = "\nHeads up: teams for the current challenge were already made with the old names."
+    await inter.response.send_message(f"✅ **{label}** is now **{setting_value_text(setting)}**.{note}", ephemeral=True)
+
+
+@settings_group.command(name="reset", description="Put a setting (or all of them) back to the default.")
+@app_commands.describe(setting="Which setting (leave blank to reset everything)")
+@app_commands.autocomplete(setting=setting_autocomplete)
+async def settings_reset(inter: discord.Interaction, setting: str | None = None):
+    if not is_commish(inter):
+        return await deny(inter, "Only the commissioner can do that.")
+    if setting and setting not in SETTING_INFO:
+        return await deny(inter, "Pick a setting from the list.")
+    for key in ([setting] if setting else list(db.overrides(inter.guild_id))):
+        db.set_override(inter.guild_id, key, None)
+    use_server(inter.guild_id)
+    what = f"**{SETTING_INFO[setting][0]}** is back to **{setting_value_text(setting)}**" if setting \
+        else "All settings are back to the defaults"
+    await inter.response.send_message(f"↩️ {what}.", ephemeral=True)
+
+
+bot.tree.add_command(settings_group)
 
 
 def mission_channel(guild: discord.Guild) -> discord.TextChannel | None:
@@ -301,17 +470,21 @@ DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 
 def first_day() -> str:
     """The day weeks start, e.g. Sunday."""
-    return DAY_NAMES[scoring.WEEK_START_WEEKDAY]
+    return DAY_NAMES[scoring.week_start_weekday()]
 
 
 def last_day() -> str:
     """The last day of each week, e.g. Saturday."""
-    return DAY_NAMES[(scoring.WEEK_START_WEEKDAY - 1) % 7]
+    return DAY_NAMES[(scoring.week_start_weekday() - 1) % 7]
 
 
 def tz_label() -> str:
-    return {"America/New_York": "ET", "America/Chicago": "CT", "America/Denver": "MT",
-            "America/Los_Angeles": "PT"}.get(str(config.TZ), str(config.TZ))
+    short = {"America/New_York": "ET", "America/Chicago": "CT", "America/Denver": "MT",
+             "America/Los_Angeles": "PT"}.get(str(config.TZ))
+    if short:
+        return short
+    abbr = datetime.now(config.TZ).strftime("%Z")  # e.g. GMT, AEDT, IST
+    return abbr if abbr and not abbr.startswith(("+", "-")) else str(config.TZ)
 
 
 def signup_embed(guild: discord.Guild, ch: Challenge, closed: bool = False) -> discord.Embed:
@@ -474,14 +647,14 @@ async def finalize_mode(guild: discord.Guild, ch: Challenge,
             members = " ".join(f"<@{u}>" for u, t in teams.items() if t == team)
             lines.append(f"**{team}**\n{members}")
     else:
-        lines.append("Everyone plays for herself. Top scorer takes the crown. 👑")
+        lines.append("Everyone plays for themselves. Top scorer takes the crown. 👑")
     await refresh_vote(guild, db.get_challenge(ch.id))
     return chosen, lines
 
 
 def mode_summary(ch: Challenge) -> str:
     if ch.mode != "teams":
-        return "It's **individual mode**. Everyone plays for herself. Top scorer takes the crown. 👑"
+        return "It's **individual mode**. Everyone plays for themselves. Top scorer takes the crown. 👑"
     teams = db.teams(ch.id)
     blocks = [f"**{t}** ({sum(1 for v in teams.values() if v == t)})\n"
               + (" ".join(f"<@{u}>" for u, v in teams.items() if v == t) or "—") for t in config.TEAM_NAMES]
@@ -538,7 +711,7 @@ def vote_embed(ch: Challenge) -> discord.Embed:
     when = (f"tomorrow ({pretty(ch.start)})" if game.now_local().date() == game.mode_vote_day(ch)
             else pretty(ch.start))
     e = discord.Embed(title=f"🗳️ {ch.name}: teams or individual?", color=PINK, description=(
-        f"Okay ladies, we start **{when}** and we have **{len(players)} signed up**! 🎉\n\n"
+        f"Okay everyone, we start **{when}** and we have **{len(players)} signed up**! 🎉\n\n"
         "Vote below: **Teams** or **Individual**. As soon as more than half of the players pick one, it's decided.\n"
         f"🎲 If it's teams, everyone is **split at random** into **{' vs '.join(config.TEAM_NAMES)}**."))
     if ch.mode:
@@ -754,7 +927,7 @@ def mode_line(ch: Challenge) -> str:
     if ch.mode == "teams":
         return f"💪🏾 It's **team mode**: **{' vs '.join(config.TEAM_NAMES)}**. Teams are listed below."
     if ch.mode == "individual":
-        return "👑 It's **individual mode**: everyone plays for herself."
+        return "👑 It's **individual mode**: everyone plays for themselves."
     ready = sum(1 for p in db.players(ch.id) if len(db.goals(ch.id, p["user_id"])) >= 3)
     removal = " Anyone without 3 goals by midnight is removed." if config.REMOVE_WITHOUT_GOALS else ""
     count = f"👯‍♀️ **{ready} player{'s' if ready != 1 else ''} with goals so far.**"
@@ -1061,6 +1234,7 @@ class GoalsForm(discord.ui.Modal):
                 description="What you'll do, then how many days a week (1–7)" if i == 0 else None))
 
     async def on_submit(self, inter: discord.Interaction):
+        use_server(self.ch.guild_id)
         texts = [b.value for b in self.lines]
         await inter.response.send_message(**save_goals_from_form(self.ch, inter.user.id, texts))
 
@@ -1328,6 +1502,7 @@ async def on_message(message: discord.Message):
     """A photo in the proof channel gets a reply with buttons: tap which goal (or mission) it's for."""
     if message.author.bot or not message.guild or not message.attachments:
         return
+    use_server(message.guild.id)
     s = db.settings(message.guild.id)
     in_proof = s and message.channel.id == s["proof_channel_id"]
     in_missions = s and s["mission_channel_id"] and message.channel.id == s["mission_channel_id"]
@@ -1571,7 +1746,7 @@ def roundup_embeds(ch: Challenge, day: date) -> list[discord.Embed]:
     rows.sort(key=lambda r: -r[0])
     title = f"Week {week.number} so far" if not week_over else f"Week {week.number} goals"
     # One block per player (name, then a line per goal), split across embeds so nothing gets cut off.
-    chunks, cur = [], "✅ = a day she hit that goal · ⬜ = days still to go this week"
+    chunks, cur = [], "✅ = a day the goal was hit · ⬜ = days still to go this week"
     # Discord's app cuts off an embed that holds too many emoji, so each box gets a modest share of them.
     def emoji_count(text: str) -> int:
         return sum(text.count(e) for e in ("✅", "⬜", "🟪", "⚡", "❌"))
@@ -1630,7 +1805,7 @@ async def howtoplay(inter: discord.Interaction):
         "**Goals.** Everyone sets 3, each written like \"Yoga, 3 days\" or \"Affirmations, every day\". "
         "Fill them in with `/goals set`.\n"
         "**Check in.** Post a photo in " + p + " and tap the goal, or use `/checkin`. "
-        f"At {config.REMINDER_HOUR % 12 or 12} p.m. you'll get a reminder if you haven't checked in.\n"
+        f"At {hour_label(config.REMINDER_HOUR)} you'll get a reminder if you haven't checked in.\n"
         "**Points.** Each goal is worth up to 1 point a week: hit your target for the full point, "
         "or get the share you hit (2 of 3 = 0.67). Extra days don't add more. "
         f"Hit all 3 for a **+{fmt(config.PERFECT_WEEK_BONUS)} perfect week bonus**. In team mode, a team of all perfect weeks gets **+1 per player**.\n"
@@ -1749,7 +1924,7 @@ async def remove_player(guild: discord.Guild, ch: Challenge, uid: int):
             log.info("couldn't remove team role from %s", uid)
 
 
-@commish.command(name="remove", description="Remove a player from the challenge (her points stop counting).")
+@commish.command(name="remove", description="Remove a player from the challenge (their points stop counting).")
 async def commish_remove_player(inter: discord.Interaction, member: discord.Member, confirm: str):
     if not is_commish(inter):
         return await deny(inter, "Only the commissioner can do that.")
@@ -1757,11 +1932,11 @@ async def commish_remove_player(inter: discord.Interaction, member: discord.Memb
     if not ch or not db.is_player(ch.id, member.id):
         return await deny(inter, f"{member.display_name} isn't in the current challenge.")
     if confirm != "REMOVE":
-        return await deny(inter, "Nothing changed. Type REMOVE in the confirm box to remove her.")
+        return await deny(inter, "Nothing changed. Type REMOVE in the confirm box to remove them.")
     await remove_player(inter.guild, ch, member.id)
     await dm(member.id, f"You've been removed from **{ch.name}** in {inter.guild.name} by the commissioner. "
-                        "Reach out to her if you have questions. 💕")
-    await inter.response.send_message(f"Removed {member.mention} from {ch.name}. Her points no longer count.",
+                        "Reach out to the commissioner if you have questions. 💕")
+    await inter.response.send_message(f"Removed {member.mention} from {ch.name}. Their points no longer count.",
                                       ephemeral=True)
 
 
@@ -1812,6 +1987,7 @@ async def on_interaction(inter: discord.Interaction):
         return
     parts = cid.split(":")
     kind = parts[1]
+    use_server(inter.guild_id or guild_for_button(kind, parts))
     try:
         if kind in ("join", "leave"):
             await handle_signup(inter, int(parts[2]), kind == "join")
@@ -1836,6 +2012,20 @@ async def on_interaction(inter: discord.Interaction):
     except Exception:
         log.exception("button failed: %s", cid)
         await deny(inter, "Something went wrong. Try `/checkin` instead.")
+
+
+def guild_for_button(kind: str, parts: list[str]) -> int | None:
+    """Buttons pressed in a DM have no server: find it from the challenge or goal the button is for."""
+    try:
+        ref = int(parts[2])
+    except (IndexError, ValueError):
+        return None
+    if kind in ("undo", "yes", "no"):
+        row = db.conn.execute("SELECT c.guild_id FROM goals g JOIN challenges c ON c.id=g.challenge_id "
+                              "WHERE g.id=?", (ref,)).fetchone()
+        return row[0] if row else None
+    ch = db.get_challenge(ref)
+    return ch.guild_id if ch else None
 
 
 async def handle_signup(inter: discord.Interaction, challenge_id: int, join: bool):
@@ -1969,19 +2159,20 @@ async def handle_undo(inter: discord.Interaction, goal_id: int, day: date):
 
 @tasks.loop(minutes=1)
 async def scheduler():
-    now = game.now_local()
     for guild_id in db.all_guild_ids():
         guild = bot.get_guild(guild_id)
         ch = db.current_challenge(guild_id)
         if not guild or not ch:
             continue
         try:
-            await run_jobs(guild, ch, now)
+            use_server(guild_id)
+            await run_jobs(guild, ch, game.now_local())
         except Exception:
             log.exception("scheduler failed for guild %s", guild_id)
 
 
 async def run_jobs(guild: discord.Guild, ch: Challenge, now: datetime):
+    use_server(guild.id)
     ann = channel(guild, "announce_channel_id")
     today = now.date()
     key = today.isoformat()
@@ -2192,7 +2383,7 @@ async def finish(guild: discord.Guild, ch: Challenge, ann: discord.TextChannel |
         winners = top
     if top:
         who = " & ".join(f"<@{u}>" for u in top)
-        lines.append(f"💎 Top scorer: {who} with {fmt(players[0][1])} pts. That girl.")
+        lines.append(f"💎 Top scorer: {who} with {fmt(players[0][1])} pts.")
     await ann.send("🎉 **Cue the fanfare!**\n" + "\n".join(lines),
                    embed=standings_embed(ch, None, f"{ch.name}: final standings"))
     await give_role(guild, config.WINNER_ROLE_NAME, winners, ann)

@@ -25,6 +25,20 @@ MISSION_WEEKLY_CAP = 0.0  # 0 = no cap
 WEEK_START_WEEKDAY = 6  # Sunday (Monday = 0); game.py applies config.WEEK_START
 
 
+def _server(name: str, default):
+    """A server's own value from /settings when one is active (see config.activate), else the module default."""
+    try:
+        from . import config
+        active = config._active.get()
+    except ImportError:
+        active = None
+    return active[name] if active and name in active else default
+
+
+def week_start_weekday() -> int:
+    return _server("WEEK_START_WEEKDAY", WEEK_START_WEEKDAY)
+
+
 @dataclass(frozen=True)
 class Week:
     number: int
@@ -41,7 +55,7 @@ class Week:
 
 def week_start_for(d: date) -> date:
     """The first day of the week (WEEK_START_WEEKDAY) on or before d."""
-    return d - timedelta(days=(d.weekday() - WEEK_START_WEEKDAY) % 7)
+    return d - timedelta(days=(d.weekday() - week_start_weekday()) % 7)
 
 
 def challenge_weeks(start: date, end: date) -> list[Week]:
@@ -115,7 +129,7 @@ class PlayerWeek:
 
     @property
     def bonus(self) -> float:
-        return PERFECT_WEEK_BONUS if self.perfect else 0.0
+        return _server("PERFECT_WEEK_BONUS", PERFECT_WEEK_BONUS) if self.perfect else 0.0
 
     @property
     def points(self) -> float:
@@ -133,7 +147,7 @@ class TeamWeek:
 
     @property
     def bonus(self) -> float:
-        return TEAM_BONUS_PER_PLAYER * len(self.players) if self.perfect else 0.0
+        return _server("TEAM_BONUS_PER_PLAYER", TEAM_BONUS_PER_PLAYER) * len(self.players) if self.perfect else 0.0
 
     @property
     def goal_points(self) -> float:

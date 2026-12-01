@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+import os
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -13,7 +15,8 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     announce_channel_id INTEGER,
     proof_channel_id INTEGER,
     commissioner_role_id INTEGER,
-    mission_channel_id INTEGER
+    mission_channel_id INTEGER,
+    overrides TEXT                   -- JSON: this server's /settings (time zone, team names, hours, ...)
 );
 CREATE TABLE IF NOT EXISTS challenges (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -161,6 +164,19 @@ class DB:
         gcols = {r[1] for r in self.conn.execute("PRAGMA table_info(guild_settings)")}
         if "mission_channel_id" not in gcols:
             self.conn.execute("ALTER TABLE guild_settings ADD COLUMN mission_channel_id INTEGER")
+        if "overrides" not in gcols:
+            self.conn.execute("ALTER TABLE guild_settings ADD COLUMN overrides TEXT")
+            # Servers set up before per-server settings keep exactly what they had: the environment's values
+            # at upgrade time, including the original team names, which used to be the built-in default.
+            legacy = {"TEAM_NAMES": os.environ.get("TEAM_NAMES", "Bad Bitches,Muscle Mamis"),
+                      "TIMEZONE": os.environ.get("TIMEZONE", "America/New_York"),
+                      "TOP_SCORER_ROLE_NAME": os.environ.get("TOP_SCORER_ROLE_NAME", "That Girl")}
+            from . import config
+            for key in config.OVERRIDABLE:
+                if key in os.environ and key not in legacy:
+                    legacy[key] = os.environ[key]
+            self.conn.execute("UPDATE guild_settings SET overrides=? WHERE overrides IS NULL",
+                              (json.dumps({k: v.strip() for k, v in legacy.items()}),))
         self.conn.commit()
 
     def _x(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
@@ -181,6 +197,23 @@ class DB:
 
     def settings(self, guild_id: int) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM guild_settings WHERE guild_id=?", (guild_id,)).fetchone()
+
+    def overrides(self, guild_id: int) -> dict:
+        r = self.conn.execute("SELECT overrides FROM guild_settings WHERE guild_id=?", (guild_id,)).fetchone()
+        try:
+            return json.loads(r[0]) if r and r[0] else {}
+        except ValueError:
+            return {}
+
+    def set_override(self, guild_id: int, key: str, value: str | None):
+        """Set (or with None, clear) one of this server's settings."""
+        cur = self.overrides(guild_id)
+        if value is None:
+            cur.pop(key, None)
+        else:
+            cur[key] = value
+        self._x("INSERT INTO guild_settings (guild_id, overrides) VALUES (?,?) "
+                "ON CONFLICT(guild_id) DO UPDATE SET overrides=excluded.overrides", (guild_id, json.dumps(cur)))
 
     def all_guild_ids(self) -> list[int]:
         return [r[0] for r in self.conn.execute("SELECT guild_id FROM guild_settings")]
