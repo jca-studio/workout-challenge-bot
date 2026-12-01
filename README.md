@@ -94,6 +94,10 @@ This loads the 59 mini missions from `data/missions.csv`. Pick your group's time
 - **Dropping out:** `/challenge leave`.
 - **Feedback:** `/feedback` sends the bot's developer a private note, with an option to stay anonymous.
 
+- **Delete my data:** `/privacy delete-my-data` permanently deletes everything the bot stores about you, in every server.
+
+**Privacy for admins:** `/privacy delete-server-data` (type the server name to confirm) deletes all of a server's data. The bot owner can delete by ID from a DM with the bot: `/owner-delete-user` and `/owner-delete-server`. Leaving a challenge deletes that challenge's goals, check-ins, mission results and votes for that person.
+
 **Legal:** [Terms of Service](TERMS.md) · [Privacy Policy](PRIVACY.md)
 - **Other commands:**
   - `/mystats` shows your week, with progress like ✅✅⬜
@@ -179,7 +183,7 @@ Every server that adds the bot has its own settings: time zone, team names, sche
 
 ```
 pip install -r requirements.txt pytest
-python -m pytest                 # 98 tests, including a simulated month
+python -m pytest                 # 102 tests, including a simulated month
 python sim/simulate.py           # full season, hour by hour, 14 player personas; writes sim/transcript.md
 DISCORD_TOKEN=... python -m bot.main
 ```

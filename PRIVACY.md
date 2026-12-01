@@ -1,51 +1,138 @@
 # Workout Challenge Privacy Policy
 
-_Last updated: December 1, 2026_
+*Last updated: December 1, 2026*
 
-Workout Challenge is a Discord app made by JCA Studio. It runs group accountability challenges inside Discord servers. This policy explains what the app stores, why, and how to get it removed.
+Workout Challenge is a Discord application developed by JCA Studio. It helps communities organize fitness, wellness, and personal accountability challenges inside Discord.
 
-## What the app stores
+This Privacy Policy explains what information the app collects and stores, how that information is used, and how to request its deletion.
 
-The app only stores what it needs to run a challenge in your server:
+## Information we collect
 
-- **Discord IDs:** your user ID, and the IDs of the server, channels and roles the app is set up to use.
-- **Challenge details:** challenge names and dates, who joined, team assignments, and votes on teams or individual play.
-- **Your goals:** the goals you enter (for example "Yoga, 3 days") and how many days a week each one is.
-- **Check-ins:** the days you checked in for each goal or mini mission, the points earned, and a link to the photo when you check in with one. The photo itself stays on Discord. The app keeps the link to the message attachment, not a copy of the image.
-- **Nicknames:** if your server uses winner crowns, the app saves your nickname from before the crown so it can put it back later.
-- **Server settings:** time zone, team names, schedule and rules chosen by the server's admins, and the server's mini mission list.
+The app stores information necessary to operate challenges within your Discord server.
 
-The app reads messages only in the proof and mini mission channels a server admin picks, and only to notice photos posted there so it can offer check-in buttons. It does not store message text.
+**Discord identifiers**
+- User IDs
+- Server IDs
+- Channel and role IDs used for app configuration
 
-## Feedback and alerts
+**Challenge information**
+- Challenge names and dates
+- Player registrations and team assignments
+- Votes on team or individual competition
+- Personal goals and weekly targets
+- Check-in dates, progress, and points earned
+- Mini mission participation and results
+- Challenge standings and winner recognition
 
-- When you use `/feedback`, your note is sent by direct message to the app's developer. Your name is included unless you choose to stay anonymous. Feedback is not stored in the app's database.
-- The developer gets short alerts when the app is added to or removed from a server, when a server finishes setup or opens a challenge, and when a player leaves a challenge. These include the server name and, for a player leaving, a mention of that player.
+**Photos and attachments**
 
-## How the data is used
+When a participant posts a photo for a check-in, the app may store a link to the Discord attachment.
 
-The data is used only to run challenges: scoring, reminders, daily roundups, standings, team and winner roles, and crowns. It is not sold, shared with advertisers, or used for anything outside the app.
+Photos remain hosted by Discord. The app does not separately download or store copies of those images.
 
-## Where it's kept
+**Server settings**
 
-Data is stored in a database on the app's hosting provider (Railway) in the United States. Error logs on the host may include Discord IDs for troubleshooting.
+The app stores configuration selected by server administrators, including time zones, team names, schedules, challenge rules, and mini mission lists.
 
-## How long it's kept
+**Nicknames**
 
-Challenge data is kept so standings and history work, until it is deleted. When a player leaves a challenge or a commissioner removes them, their goals, check-ins and points stop counting.
+If winner recognition is enabled, the app saves the participant's previous server nickname so it can restore it when appropriate.
 
-## Getting your data removed
+## How the app accesses messages
 
-To have your data deleted, open an issue at https://github.com/jca-studio/workout-challenge-bot/issues or use `/feedback` and say you'd like your data removed. Include your Discord username and the server. A server's admins can also ask for all of that server's data to be removed. Requests are handled within 30 days.
+The app reads messages in designated proof and mini mission channels to detect photo attachments and offer check-in options.
+
+It does not store the text of those messages in its database.
+
+## Feedback and operational alerts
+
+When you submit feedback using `/feedback`, your message is sent to the app's developer through Discord direct messages.
+
+Your identity is included unless you select the anonymous feedback option. Feedback is not stored in the app's challenge database.
+
+The developer may also receive operational notifications when the app is installed or removed, when a server completes setup or opens a challenge, and when participants leave a challenge.
+
+These notifications may include server names or participant identifiers.
+
+The developer can access limited server and challenge activity statistics to monitor the app's operation.
+
+## How information is used
+
+Information is used to operate, maintain, and troubleshoot the app, including:
+
+- Managing challenges and registrations
+- Tracking goals, check-ins, and points
+- Assigning teams and calculating standings
+- Sending reminders and daily summaries
+- Managing winner roles and nicknames
+- Providing support and resolving technical issues
+
+We do not sell user information or share it with advertisers.
+
+## Sensitive information
+
+The app is intended for general fitness, wellness, and accountability challenges, not medical tracking.
+
+Please do not submit medical diagnoses, medical records, or other sensitive health information through goals, check-ins, photographs, or feedback.
+
+Participants control the goals and content they choose to share within their Discord communities.
+
+## Where information is stored
+
+Challenge information is stored in a SQLite database hosted through Railway in the United States.
+
+Hosting logs may contain Discord identifiers and technical error information used for troubleshooting.
+
+Photos and messages shared in Discord remain subject to Discord's own data handling practices.
+
+## How long information is kept
+
+Challenge information is retained to support ongoing challenges, historical standings, and previous results until it is deleted.
+
+When a participant leaves or is removed from a challenge, their goals, check-ins, mini mission results and votes for that challenge are deleted. Their information from other challenges stays until they delete it.
+
+Removing the app from a server does not delete that server's stored information. Users and server administrators can delete it as described below.
+
+## Deleting your information
+
+**Delete your own data:** run `/privacy delete-my-data` in any server with the app, or in a direct message with it. After you confirm, everything the app stores about you is deleted right away, in every server: goals, check-ins, photo links, mini mission results, points, votes, challenge history and saved nicknames. If you're in a challenge, you're removed from it and scores are recalculated without you.
+
+**Delete a server's data:** a server administrator (Manage Server) can run `/privacy delete-server-data` and type the server's name to confirm. This deletes all of that server's challenges, players, goals, check-ins, scores, mini missions and settings.
+
+Both are permanent and can't be undone.
+
+**Ask the developer instead:** use `/feedback` to contact the developer privately.
+
+If you cannot access the bot, you may open a GitHub issue requesting a private way to contact the developer:
+
+https://github.com/jca-studio/workout-challenge-bot/issues
+
+Do not publish Discord identifiers, personal goals, medical information, or other sensitive details in public GitHub issues.
+
+Requests sent to the developer will be reviewed and handled within 30 days, subject to any applicable legal or technical requirements.
+
+Backup copies of the database, if any, may keep deleted information until those backups expire.
+
+`/feedback` messages are delivered as Discord direct messages to the developer and are not removed by these commands. Ask the developer to delete them.
+
+Deleting information from the app does not automatically remove messages or photographs previously posted to Discord.
 
 ## Children
 
-Discord requires users to be at least 13 (or older where local law requires). The app is meant for adults and is not directed at children.
+The app is intended for adults and is not directed at children.
 
-## Changes
+Users must meet Discord's minimum age requirements, including any higher age requirement applicable in their location.
 
-If this policy changes, the date at the top will change. Big changes will be noted in the app's GitHub repository.
+## Changes to this policy
+
+We may update this Privacy Policy as the app evolves.
+
+The date at the top will reflect the latest revision. Material changes may also be announced through the app or its GitHub repository.
 
 ## Contact
 
-Questions: https://github.com/jca-studio/workout-challenge-bot/issues
+For support, privacy questions, or deletion requests:
+
+https://github.com/jca-studio/workout-challenge-bot/issues
+
+Please do not include personal or sensitive information in public issues.

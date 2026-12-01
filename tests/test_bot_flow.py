@@ -1605,3 +1605,139 @@ def test_dm_button_uses_its_servers_settings(monkeypatch):
     asyncio.new_event_loop().run_until_complete(main.on_interaction(inter))
     assert seen["tz"] == "Asia/Tokyo"
     config.activate(None)
+
+
+# ---------- privacy: deleting data ----------
+
+def _count(db, table, where="1=1", args=()):
+    return db.conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", args).fetchone()[0]
+
+
+def _seed_two_servers(db, base):
+    """Two servers; user `base` plays in both, `base+1` only in the first. Returns (ch_a, ch_b)."""
+    a, b = base * 10, base * 10 + 1
+    for gid in (a, b):
+        db.set_settings(gid, 1, 2, None)
+        db.import_missions(gid, CSV)
+    ch_a = db.create_challenge(a, "A", date(2033, 1, 2), date(2033, 1, 29), base)
+    ch_b = db.create_challenge(b, "B", date(2033, 1, 2), date(2033, 1, 29), 99)
+    for ch, users in ((ch_a, (base, base + 1)), (ch_b, (base,))):
+        for uid in users:
+            db.join(ch.id, uid)
+            db.set_goals(ch.id, uid, [("Run", 3), ("Read", 5), ("Sleep", 7)], False)
+            g = db.goals(ch.id, uid)[0]
+            db.add_checkin(g.id, uid, date(2033, 1, 2), "https://x/photo", added_by=base)
+            db.complete_mission(ch.id, uid, date(2033, 1, 2), 0.25, "https://x/m")
+            db.set_vote(ch.id, uid, "teams")
+        db.approve_goals(ch.id)
+        db.update_challenge(ch.id, status="active", mode="individual")
+    db.add_crown(a, base, "Original Nick")
+    return db.get_challenge(ch_a.id), db.get_challenge(ch_b.id)
+
+
+def test_leave_removes_that_challenges_records():
+    db = main.db
+    ch_a, ch_b = _seed_two_servers(db, 900)
+    assert db.leave(ch_a.id, 900)
+    for table in ("players", "goals", "checkins", "mission_completions", "mode_votes"):
+        assert _count(db, table, "user_id=? AND " + ("goal_id IN (SELECT id FROM goals WHERE challenge_id=?)"
+                                                     if table == "checkins" else "challenge_id=?"),
+                      (900, ch_a.id)) == 0, table
+    assert _count(db, "checkins", "user_id=?", (900,)) == 1  # their other server's check-in stays
+    assert _count(db, "checkins", "user_id=?", (901,)) == 1  # other players untouched
+
+
+def test_delete_user_erases_everything_and_keeps_everyone_else():
+    db = main.db
+    ch_a, ch_b = _seed_two_servers(db, 910)
+    removed = db.delete_user(910)
+    assert removed > 0
+    for table in ("players", "goals", "checkins", "mission_completions", "mode_votes", "crowns"):
+        assert _count(db, table, "user_id=?", (910,)) == 0, table
+    # where they were only noted as the person who did something, the note is cleared
+    assert _count(db, "checkins", "added_by=?", (910,)) == 0
+    assert db.get_challenge(ch_a.id).created_by is None
+    # the other player is untouched and the challenge still scores
+    assert _count(db, "checkins", "user_id=?", (911,)) == 1
+    assert _count(db, "mission_completions", "user_id=?", (911,)) == 1
+    st = game.standings(db, db.get_challenge(ch_a.id), 1)
+    assert set(st.player_weeks) == {911}
+    assert db.get_challenge(ch_b.id) is not None and db.players(ch_b.id) == []
+
+
+def test_delete_guild_erases_only_that_server():
+    db = main.db
+    ch_a, ch_b = _seed_two_servers(db, 920)
+    db.set_override(9200, "TEAM_NAMES", "X, Y")
+    db.delete_guild(9200)
+    assert db.get_challenge(ch_a.id) is None
+    for table, where in (("players", "challenge_id=?"), ("goals", "challenge_id=?"),
+                         ("mission_completions", "challenge_id=?"), ("mode_votes", "challenge_id=?"),
+                         ("daily_missions", "challenge_id=?"), ("job_log", "challenge_id=?")):
+        assert _count(db, table, where, (ch_a.id,)) == 0, table
+    assert db.settings(9200) is None and db.missions(9200) == [] and db.crowns(9200) == []
+    assert db.overrides(9200) == {}
+    # the other server is untouched
+    assert len(db.players(ch_b.id)) == 1 and _count(db, "checkins", "user_id=?", (920,)) == 1
+    assert db.settings(9201) is not None
+
+
+def test_privacy_commands(monkeypatch):
+    db = main.db
+    ch_a, ch_b = _seed_two_servers(db, 930)
+    run = asyncio.new_event_loop().run_until_complete
+    alerts = []
+
+    async def fake_notify(text):
+        alerts.append(text)
+    monkeypatch.setattr(main, "notify_owner", fake_notify)
+    monkeypatch.setattr(main.bot, "get_guild", lambda gid: None)
+
+    ask = fake_inter(FakeGuild(), 930)
+    run(main.privacy_delete_mine.callback(ask))
+    text, kw = ask.response.sent[0]
+    assert "every** server" in text and [b.label for b in kw["view"].children] == ["Delete my data", "Cancel"]
+
+    edits = []
+
+    class Resp(FakeResponse):
+        async def edit_message(self, **kw):
+            edits.append(kw)
+
+    def btn(uid):
+        i = fake_inter(FakeGuild(), uid)
+        i.response = Resp()
+
+        async def edit_original_response(**kw):
+            edits.append(kw)
+        i.edit_original_response = edit_original_response
+        return i
+
+    other = btn(931)
+    run(main.handle_privacy_delete(other, 930, "yes"))
+    assert "Only the person who asked" in other.response.sent[0][0]
+    run(main.handle_privacy_delete(btn(930), 930, "no"))
+    assert edits[-1]["content"].startswith("Cancelled") and _count(db, "players", "user_id=?", (930,)) == 2
+    run(main.handle_privacy_delete(btn(930), 930, "yes"))
+    assert edits[-1]["content"].startswith("✅ Done") and _count(db, "players", "user_id=?", (930,)) == 0
+    assert alerts == ["🗑️ Someone deleted their data with `/privacy delete-my-data`."]
+
+    # server deletion needs Manage Server and the server's exact name
+    guild = FakeGuild()
+    guild.id, guild.name = 9300, "Mom Squad"
+    perms = SimpleNamespace(manage_guild=True)
+    admin = fake_inter(guild, 931)
+    admin.guild_id = 9300
+    admin.user = SimpleNamespace(id=931, guild_permissions=perms)
+    monkeypatch.setattr(discord, "Member", SimpleNamespace)
+    run(main.privacy_delete_server.callback(admin, "wrong name"))
+    assert "Nothing was deleted" in admin.response.sent[0][0] and db.settings(9300) is not None
+    admin2 = fake_inter(guild, 931)
+    admin2.guild_id = 9300
+    admin2.user = SimpleNamespace(id=931, guild_permissions=perms)
+    admin2.followup = FakeChannel(0)
+    admin2.response.defer = lambda **kw: asyncio.sleep(0)
+    run(main.privacy_delete_server.callback(admin2, "mom squad"))
+    assert "Deleted all of this server's data" in admin2.followup.sent[0][0]
+    assert db.settings(9300) is None and db.get_challenge(ch_a.id) is None
+    assert db.settings(9301) is not None
