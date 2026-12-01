@@ -264,9 +264,64 @@ class DB:
         return cur.rowcount == 1
 
     def leave(self, challenge_id: int, user_id: int) -> bool:
-        cur = self._x("DELETE FROM players WHERE challenge_id=? AND user_id=?", (challenge_id, user_id))
-        self._x("DELETE FROM goals WHERE challenge_id=? AND user_id=?", (challenge_id, user_id))
+        """Take someone out of one challenge, with everything they logged in it."""
+        with self.conn:
+            self.conn.execute("DELETE FROM checkins WHERE user_id=? AND goal_id IN "
+                              "(SELECT id FROM goals WHERE challenge_id=?)", (user_id, challenge_id))
+            self.conn.execute("DELETE FROM mission_completions WHERE challenge_id=? AND user_id=?",
+                              (challenge_id, user_id))
+            self.conn.execute("DELETE FROM mode_votes WHERE challenge_id=? AND user_id=?", (challenge_id, user_id))
+            self.conn.execute("DELETE FROM goals WHERE challenge_id=? AND user_id=?", (challenge_id, user_id))
+            cur = self.conn.execute("DELETE FROM players WHERE challenge_id=? AND user_id=?",
+                                    (challenge_id, user_id))
         return cur.rowcount == 1
+
+    # ---- deleting data on request ----
+    def user_challenges(self, user_id: int) -> list[Challenge]:
+        ids = [r[0] for r in self.conn.execute("SELECT challenge_id FROM players WHERE user_id=?", (user_id,))]
+        return [c for c in (self.get_challenge(i) for i in ids) if c]
+
+    def delete_user(self, user_id: int) -> int:
+        """Erase everything stored about one person in every server. Returns how many records were removed.
+        Where they're only noted as who created a challenge or added a check-in for someone else, the note is
+        cleared instead, so other people's records stay intact."""
+        removed = 0
+        with self.conn:
+            for sql in (
+                "DELETE FROM checkins WHERE user_id=?",
+                "DELETE FROM checkins WHERE goal_id IN (SELECT id FROM goals WHERE user_id=?)",
+                "DELETE FROM mission_completions WHERE user_id=?",
+                "DELETE FROM mode_votes WHERE user_id=?",
+                "DELETE FROM goals WHERE user_id=?",
+                "DELETE FROM players WHERE user_id=?",
+                "DELETE FROM crowns WHERE user_id=?",
+            ):
+                removed += self.conn.execute(sql, (user_id,)).rowcount
+            self.conn.execute("UPDATE checkins SET added_by=NULL WHERE added_by=?", (user_id,))
+            self.conn.execute("UPDATE challenges SET created_by=NULL WHERE created_by=?", (user_id,))
+        return removed
+
+    def delete_guild(self, guild_id: int) -> int:
+        """Erase everything stored for one server: settings, mission list, and every challenge with its players,
+        goals, check-ins, votes and history. Returns how many records were removed."""
+        removed = 0
+        ids = "(SELECT id FROM challenges WHERE guild_id=?)"
+        with self.conn:
+            for sql in (
+                f"DELETE FROM checkins WHERE goal_id IN (SELECT id FROM goals WHERE challenge_id IN {ids})",
+                f"DELETE FROM goals WHERE challenge_id IN {ids}",
+                f"DELETE FROM players WHERE challenge_id IN {ids}",
+                f"DELETE FROM mission_completions WHERE challenge_id IN {ids}",
+                f"DELETE FROM mode_votes WHERE challenge_id IN {ids}",
+                f"DELETE FROM daily_missions WHERE challenge_id IN {ids}",
+                f"DELETE FROM job_log WHERE challenge_id IN {ids}",
+                "DELETE FROM challenges WHERE guild_id=?",
+                "DELETE FROM missions WHERE guild_id=?",
+                "DELETE FROM crowns WHERE guild_id=?",
+                "DELETE FROM guild_settings WHERE guild_id=?",
+            ):
+                removed += self.conn.execute(sql, (guild_id,)).rowcount
+        return removed
 
     def players(self, challenge_id: int) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM players WHERE challenge_id=? ORDER BY user_id", (challenge_id,)).fetchall()

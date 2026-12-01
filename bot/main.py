@@ -1991,6 +1991,8 @@ async def on_interaction(inter: discord.Interaction):
     try:
         if kind in ("join", "leave"):
             await handle_signup(inter, int(parts[2]), kind == "join")
+        elif kind == "privdel":
+            await handle_privacy_delete(inter, int(parts[2]), parts[3])
         elif kind == "vote":
             await handle_vote(inter, int(parts[2]), parts[3])
         elif kind == "pick":
@@ -2565,6 +2567,142 @@ class FeedbackForm(discord.ui.Modal):
 @bot.tree.command(description="Send private feedback about the bot to its developer.")
 async def feedback(inter: discord.Interaction):
     await inter.response.send_modal(FeedbackForm())
+
+
+# ---------- privacy: deleting data on request ----------
+
+LIVE = ("signup", "ready", "active")
+
+
+async def restore_nick(guild: discord.Guild, uid: int, original: str | None):
+    try:
+        member = guild.get_member(uid) or await guild.fetch_member(uid)
+        if member.nick and strip_crowns(member.nick) != member.nick:
+            await member.edit(nick=original, reason="Data deleted on request")
+    except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+        pass
+
+
+async def erase_user(uid: int) -> int:
+    """Delete everything stored about one person, in every server. Live challenges drop them first (team role
+    off, team averages recalculated), and crowned nicknames go back to what they were."""
+    live = [c for c in db.user_challenges(uid) if c.status in LIVE]
+    for ch in live:
+        guild = bot.get_guild(ch.guild_id)
+        if guild:
+            use_server(guild.id)
+            await remove_player(guild, ch, uid)
+    for gid, original in db.conn.execute("SELECT guild_id, original_nick FROM crowns WHERE user_id=?", (uid,)).fetchall():
+        guild = bot.get_guild(gid)
+        if guild:
+            await restore_nick(guild, uid, original)
+    removed = db.delete_user(uid)
+    for ch in live:
+        guild = bot.get_guild(ch.guild_id)
+        fresh = db.get_challenge(ch.id)
+        if guild and fresh and fresh.status == "signup":
+            use_server(guild.id)
+            await refresh_signup(guild, fresh)
+    return removed
+
+
+async def erase_guild(guild_id: int) -> int:
+    """Delete everything stored for one server. Crowned nicknames go back first; roles stay (admins can delete
+    them)."""
+    guild = bot.get_guild(guild_id)
+    if guild:
+        for row in db.crowns(guild_id):
+            await restore_nick(guild, row["user_id"], row["original_nick"])
+    return db.delete_guild(guild_id)
+
+
+privacy_group = app_commands.Group(name="privacy", description="Delete the data this bot stores")
+
+DELETE_MY_DATA_TEXT = (
+    "🗑️ **Delete your data from this bot?**\n\n"
+    "This permanently deletes, in **every** server that uses this bot: your goals, check-ins, photo links, "
+    "mini missions, points, votes and challenge history. If you're in a challenge right now, you'll be taken out "
+    "of it and your team's scores will be recalculated without you.\n\n"
+    "It can't be undone. Photos and messages you posted in Discord stay where they are; delete those in Discord.")
+
+
+@privacy_group.command(name="delete-my-data", description="Permanently delete everything this bot stores about you.")
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def privacy_delete_mine(inter: discord.Interaction):
+    uid = inter.user.id
+    view = make_view([
+        discord.ui.Button(label="Delete my data", emoji="🗑️", style=discord.ButtonStyle.danger,
+                          custom_id=f"mb:privdel:{uid}:yes"),
+        discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary, custom_id=f"mb:privdel:{uid}:no"),
+    ])
+    await inter.response.send_message(DELETE_MY_DATA_TEXT, view=view, ephemeral=True)
+
+
+async def handle_privacy_delete(inter: discord.Interaction, uid: int, answer: str):
+    if inter.user.id != uid:
+        return await deny(inter, "Only the person who asked can confirm this.")
+    if answer != "yes":
+        return await inter.response.edit_message(content="Cancelled. Nothing was deleted.", view=None)
+    await inter.response.edit_message(content="Deleting…", view=None)
+    removed = await erase_user(uid)
+    await inter.edit_original_response(
+        content=f"✅ Done. Your data has been deleted from this bot ({removed} records). "
+                "If you join a challenge again later, you'll start fresh.")
+    await notify_owner("🗑️ Someone deleted their data with `/privacy delete-my-data`.")
+
+
+@privacy_group.command(name="delete-server-data",
+                       description="Admins: permanently delete all of this server's challenges, scores and settings.")
+@app_commands.describe(confirm="Type this server's name exactly to confirm")
+@app_commands.allowed_contexts(guilds=True, dms=False, private_channels=False)
+@app_commands.default_permissions(manage_guild=True)
+async def privacy_delete_server(inter: discord.Interaction, confirm: str):
+    member = inter.user
+    if not isinstance(member, discord.Member) or not member.guild_permissions.manage_guild:
+        return await deny(inter, "Only server admins (Manage Server) can do that.")
+    if confirm.strip().lower() != inter.guild.name.strip().lower():
+        return await deny(inter, f"Nothing was deleted. To confirm, type the server's name exactly: **{inter.guild.name}**")
+    await inter.response.defer(ephemeral=True)
+    removed = await erase_guild(inter.guild_id)
+    await inter.followup.send(
+        f"✅ Deleted all of this server's data from the bot ({removed} records): challenges, players, goals, "
+        "check-ins, scores, mini missions and settings. To use the bot again, run `/setup`. Team and winner "
+        "roles are still in the server; delete them in Server Settings → Roles if you don't want them.",
+        ephemeral=True)
+    await notify_owner(f"🗑️ **{inter.guild.name}** deleted all its data with `/privacy delete-server-data`.")
+
+
+bot.tree.add_command(privacy_group)
+
+
+@bot.tree.command(name="owner-delete-user", description="Bot owner only: delete everything stored about a user.")
+@app_commands.describe(user_id="The person's Discord user ID")
+@app_commands.allowed_contexts(guilds=False, dms=True, private_channels=False)
+async def owner_delete_user(inter: discord.Interaction, user_id: str):
+    if inter.user.id != await owner_id():
+        return await deny(inter, "Only the bot's owner can do this.")
+    try:
+        uid = int(user_id.strip().strip("<@!>"))
+    except ValueError:
+        return await deny(inter, "That isn't a Discord user ID (it's a long number).")
+    await inter.response.defer(ephemeral=True)
+    removed = await erase_user(uid)
+    await inter.followup.send(f"✅ Deleted {removed} records for user {uid}.", ephemeral=True)
+
+
+@bot.tree.command(name="owner-delete-server", description="Bot owner only: delete everything stored for a server.")
+@app_commands.describe(server_id="The server's ID (turn on Developer Mode, right-click the server, Copy Server ID)")
+@app_commands.allowed_contexts(guilds=False, dms=True, private_channels=False)
+async def owner_delete_server(inter: discord.Interaction, server_id: str):
+    if inter.user.id != await owner_id():
+        return await deny(inter, "Only the bot's owner can do this.")
+    try:
+        gid = int(server_id.strip())
+    except ValueError:
+        return await deny(inter, "That isn't a server ID (it's a long number).")
+    await inter.response.defer(ephemeral=True)
+    removed = await erase_guild(gid)
+    await inter.followup.send(f"✅ Deleted {removed} records for server {gid}.", ephemeral=True)
 
 
 @bot.tree.command(description="Bot owner only: how many servers use the bot, and how they're doing.")
