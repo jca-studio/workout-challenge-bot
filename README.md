@@ -92,7 +92,9 @@ This loads the 59 mini missions from `data/missions.csv`. Pick your group's time
 - **Log an earlier day:** `/checkin` and pick the day. This works until Saturday at midnight.
 - **Late nights:** a photo posted before 3 a.m. offers buttons for yesterday as well as today, and each week stays open until 3 a.m. Sunday.
 - **Dropping out:** `/challenge leave`.
-- **Feedback:** `/feedback` sends the organizer a private note, with an option to stay anonymous.
+- **Feedback:** `/feedback` sends the bot's developer a private note, with an option to stay anonymous.
+
+**Legal:** [Terms of Service](TERMS.md) · [Privacy Policy](PRIVACY.md)
 - **Other commands:**
   - `/mystats` shows your week, with progress like ✅✅⬜
   - `/leaderboard` shows everyone's standings

@@ -953,7 +953,7 @@ def commands_embed() -> discord.Embed:
         "`/mission done` · mark the mini mission done\n"
         "`/mystats` · your week so far and your total\n"
         "`/leaderboard` · everyone's standings\n"
-        "`/feedback` · send the organizer a private note\n"
+        "`/feedback` · send the bot's developer a private note\n"
         "`/howtoplay` · the rules in one message"))
 
 
@@ -991,7 +991,7 @@ def proof_feedback_embed(guild: discord.Guild) -> discord.Embed:
         "`/leaderboard` · the standings anytime\n"
         "Every check-in reply also shows your ✅⬜ for that goal this week."))
     e.add_field(name="💬 Feedback about the challenge", inline=False, value=(
-        "Something confusing, a bug, or an idea? Use `/feedback` to send a private note to the organizer. "
+        "Something confusing, a bug, or an idea? Use `/feedback` to send a private note to the bot's developer. "
         "You can stay anonymous."))
     return e
 
@@ -1814,7 +1814,7 @@ async def howtoplay(inter: discord.Interaction):
            else ". Do them every day to stack up points.\n")
         + f"**Deadlines.** Weeks run {first_day()}–{last_day()} and lock {last_day()} at midnight. A daily roundup with the "
         f"leaderboard posts every morning; {first_day()}'s is the week's final.\n"
-        "`/mystats` for your week, `/leaderboard` for everyone. Feedback for the organizer? `/feedback`."
+        "`/mystats` for your week, `/leaderboard` for everyone. Feedback about the bot? `/feedback`."
     )
     await inter.response.send_message(text, ephemeral=True)
 
@@ -2542,10 +2542,10 @@ def botstats_text(guilds: list[discord.Guild], today: date) -> str:
 
 
 class FeedbackForm(discord.ui.Modal):
-    """Private feedback about the challenge or the bot, sent to the organizer by DM."""
+    """Private feedback about the challenge or the bot, sent to the bot's developer by DM."""
 
     def __init__(self):
-        super().__init__(title="Feedback for the organizer")
+        super().__init__(title="Feedback for the developer")
         self.note = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=1500,
                                          placeholder="What's confusing, broken, or could be better? Ideas welcome!")
         self.anon = discord.ui.Select(options=[
@@ -2559,10 +2559,10 @@ class FeedbackForm(discord.ui.Modal):
         who = "Anonymous" if anonymous else f"{inter.user.display_name} (<@{inter.user.id}>)"
         where = inter.guild.name if inter.guild else "a DM"
         await notify_owner(f"💬 **Feedback** from {who} in **{where}**:\n>>> {self.note.value}")
-        await inter.response.send_message("Thank you! Your feedback went to the organizer. 💕", ephemeral=True)
+        await inter.response.send_message("Thank you! Your feedback went to the bot's developer. 💕", ephemeral=True)
 
 
-@bot.tree.command(description="Send private feedback about the challenge to the organizer.")
+@bot.tree.command(description="Send private feedback about the bot to its developer.")
 async def feedback(inter: discord.Interaction):
     await inter.response.send_modal(FeedbackForm())
 
