@@ -1741,3 +1741,30 @@ def test_privacy_commands(monkeypatch):
     assert "Deleted all of this server's data" in admin2.followup.sent[0][0]
     assert db.settings(9300) is None and db.get_challenge(ch_a.id) is None
     assert db.settings(9301) is not None
+
+
+def test_countdown_posts_one_week_and_three_days_before_the_end():
+    db = main.db
+    guild = FakeGuild()
+    guild.id = 57
+    db.set_settings(57, 10, 11, None)
+    ch = db.create_challenge(57, "Dec", date(2030, 12, 1), date(2030, 12, 31), 99)
+    for uid in (2501, 2502):
+        db.join(ch.id, uid)
+        db.set_goals(ch.id, uid, [("Run", 3), ("Read", 5), ("Sleep", 7)], False)
+    db.approve_goals(ch.id)
+    db.update_challenge(ch.id, status="active", mode="individual")
+    run = asyncio.new_event_loop().run_until_complete
+    d = date(2030, 12, 1)
+    while d <= date(2031, 1, 1):
+        for hour in (config.ROUNDUP_HOUR, config.ROUNDUP_HOUR + 1):
+            run(main.run_jobs(guild, db.get_challenge(ch.id), at(d, hour)))
+        d += timedelta(days=1)
+    countdowns = [(t, kw["embed"]) for t, (_, kw) in enumerate(guild.ann.sent)
+                  if kw.get("embed") is not None and kw["embed"].title.startswith("⏳")]
+    titles = [e.title for _, e in countdowns]
+    assert titles == ["⏳ One week left in Dec!", "⏳ 3 days left in Dec!"]
+    week, three = countdowns[0][1], countdowns[1][1]
+    assert "ends **Tue Dec 31**" in week.description and "Wed Jan 1" in week.description
+    assert "perfect week" not in week.description and "Last shot at a perfect week" in three.description
+    assert week.fields[-1].name == "Where it stands" and "<@2501>" in week.fields[-1].value

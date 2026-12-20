@@ -2277,12 +2277,46 @@ async def run_jobs(guild: discord.Guild, ch: Challenge, now: datetime):
             for page in message_pages(roundup_embeds(ch, today - timedelta(days=1))):
                 await ann.send(embeds=page, allowed_mentions=discord.AllowedMentions.none())
 
+    # One week left, then 3 days left: a heads-up after the morning roundup
+    if in_range and now.hour >= config.ROUNDUP_HOUR and not db.job_done(ch.id, "countdown", key):
+        countdown = countdown_embed(ch, today)
+        db.mark_job(ch.id, "countdown", key)
+        if countdown and ann:
+            await ann.send(embed=countdown, allowed_mentions=discord.AllowedMentions.none())
+
     if today > ch.end and now.hour >= config.STANDINGS_HOUR and not db.job_done(ch.id, "final", "1"):
         db.mark_job(ch.id, "final", "1")
         if ann:  # the last week's checkmarks first (it never gets a week-final roundup), then the crowning
             for page in message_pages(roundup_embeds(ch, ch.end)):
                 await ann.send(embeds=page, allowed_mentions=discord.AllowedMentions.none())
         await finish(guild, ch, ann)
+
+
+COUNTDOWN_DAYS_LEFT = {7: "one week", 3: "3 days"}  # days left, counting today and the last day
+
+
+def countdown_embed(ch: Challenge, today: date) -> discord.Embed | None:
+    """A heads-up in the announce channel when one week, then 3 days, are left in the challenge."""
+    left = (ch.end - today).days + 1
+    if left not in COUNTDOWN_DAYS_LEFT:
+        return None
+    tz = tz_label()
+    e = discord.Embed(title=f"⏳ {COUNTDOWN_DAYS_LEFT[left].capitalize()} left in {ch.name}!", color=PINK, description=(
+        f"The challenge ends **{pretty(ch.end)}**, so every check-in counts from here.\n\n"
+        "✅ **Log every goal you hit.** Missed a day? You can still log any day of the current week until it "
+        "locks, with `/checkin` or a photo.\n"
+        "🟪 **Do the daily mini mission.** Each one adds 0.25 or 0.5 points, and they add up fast.\n"
+        + ("⚡ **Last shot at a perfect week.** Hit all 3 goals this week for the bonus.\n" if left == 3 else "")
+        + f"👑 **Final results** post **{pretty(ch.end + timedelta(days=1))} at {hour_label(config.STANDINGS_HOUR)} {tz}**."))
+    s = game.standings(db, ch)
+    if ch.mode == "teams" and s.ranked_teams():
+        e.add_field(name="Where it stands", inline=False, value="\n".join(
+            f"{i}. **{team}** · {fmt(total)}" for i, (team, total) in enumerate(s.ranked_teams(), 1)))
+    top = s.ranked_players()[:5]
+    if top:
+        e.add_field(name="Top 5 right now" if ch.mode == "teams" else "Where it stands", inline=False,
+                    value="\n".join(f"{i}. <@{uid}> · {fmt(total)}" for i, (uid, total) in enumerate(top, 1)))
+    return e
 
 
 async def warn_missing_goals(guild: discord.Guild, ch: Challenge, deadline: date, ann, today: date | None = None) -> int:
