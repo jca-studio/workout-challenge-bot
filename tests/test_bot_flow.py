@@ -156,7 +156,9 @@ def test_month_of_jobs(monkeypatch):
     assert block.startswith(" · ") and " pts\n✅✅✅ Work out\n✅✅✅✅✅✅✅ Brush teeth\n✅✅✅✅✅✅✅ Veggies\n" in block
     assert block.endswith("\n⚡⚡⬜⬜⬜ Perfect weeks (+1 each)")  # weeks 1-2 perfect; 5 weeks in all
     print("\n" + week_end[0].title + "\n" + week_end[0].fields[-1].value + "\n\n" + grid(week_end))
-    assert any("Cue the fanfare" in t for t in texts)
+    wrap = next(t for t in texts if "is a wrap!" in t)
+    assert "🏆 **Congratulations to " in wrap and "the winning team" in wrap or "tied for the win" in wrap
+    assert "💎 Top scorer: <@1> & <@2>" in wrap  # team mode: top scorer named separately
     assert any("<@9>" in t and "check in" in t for t in texts)  # DMs off -> channel ping
     assert dms and all(uid != 9 for uid, _ in dms)
     winner_role = next(r for r in guild.roles if r.name == config.WINNER_ROLE_NAME)
@@ -1764,7 +1766,45 @@ def test_countdown_posts_one_week_and_three_days_before_the_end():
                   if kw.get("embed") is not None and kw["embed"].title.startswith("⏳")]
     titles = [e.title for _, e in countdowns]
     assert titles == ["⏳ One week left in Dec!", "⏳ 3 days left in Dec!"]
+    last = [kw["embed"] for _, kw in guild.ann.sent if kw.get("embed") is not None
+            and kw["embed"].title.startswith("🚨")]
+    assert [e.title for e in last] == ["🚨 Today is the last day of Dec!"]
+    assert "ends **tonight**" in last[0].description and "Last shot at a perfect week" in last[0].description
     week, three = countdowns[0][1], countdowns[1][1]
     assert "ends **Tue Dec 31**" in week.description and "Wed Jan 1" in week.description
     assert "perfect week" not in week.description and "Last shot at a perfect week" in three.description
     assert week.fields[-1].name == "Where it stands" and "<@2501>" in week.fields[-1].value
+
+
+def test_solo_winner_is_congratulated_by_name():
+    db = main.db
+    guild = FakeGuild()
+    guild.id = 58
+    db.set_settings(58, 10, 11, None)
+    ch = db.create_challenge(58, "Solo", date(2030, 6, 2), date(2030, 6, 8), 99)
+    for uid in (2601, 2602):
+        db.join(ch.id, uid)
+        db.set_goals(ch.id, uid, [("Run", 3), ("Read", 5), ("Sleep", 7)], False)
+    db.approve_goals(ch.id)
+    db.update_challenge(ch.id, status="active", mode="individual")
+    db.add_checkin(db.goals(ch.id, 2601)[0].id, 2601, date(2030, 6, 3), None)
+    asyncio.new_event_loop().run_until_complete(main.finish(guild, db.get_challenge(ch.id), guild.ann))
+    text = next(c for c, _ in guild.ann.sent if c and "is a wrap!" in c)
+    assert "🏆 **Congratulations to <@2601>**, the winner with" in text
+    assert "Top scorer" not in text  # solo: same person, said once
+
+
+def test_last_day_post_goes_out_even_if_the_old_countdown_check_already_ran():
+    db = main.db
+    guild = FakeGuild()
+    guild.id = 59
+    db.set_settings(59, 10, 11, None)
+    ch = db.create_challenge(59, "Live", date(2026, 11, 22), date(2026, 12, 22), 99)
+    db.join(ch.id, 2701)
+    db.update_challenge(ch.id, status="active", mode="individual")
+    db.mark_job(ch.id, "countdown", "2026-12-22")  # what the old version marked at 5 a.m.
+    run = asyncio.new_event_loop().run_until_complete
+    run(main.run_jobs(guild, db.get_challenge(ch.id), at(date(2026, 12, 22), 7)))
+    run(main.run_jobs(guild, db.get_challenge(ch.id), at(date(2026, 12, 22), 8)))
+    posts = [kw["embed"].title for _, kw in guild.ann.sent if kw.get("embed") is not None]
+    assert posts.count("🚨 Today is the last day of Live!") == 1

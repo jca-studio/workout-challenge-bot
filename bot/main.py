@@ -2278,11 +2278,13 @@ async def run_jobs(guild: discord.Guild, ch: Challenge, now: datetime):
                 await ann.send(embeds=page, allowed_mentions=discord.AllowedMentions.none())
 
     # One week left, then 3 days left: a heads-up after the morning roundup
-    if in_range and now.hour >= config.ROUNDUP_HOUR and not db.job_done(ch.id, "countdown", key):
-        countdown = countdown_embed(ch, today)
-        db.mark_job(ch.id, "countdown", key)
-        if countdown and ann:
-            await ann.send(embed=countdown, allowed_mentions=discord.AllowedMentions.none())
+    # (each kind is tracked on its own, so adding a new kind mid-challenge still posts that day)
+    countdown_job = f"countdown_{(ch.end - today).days + 1}"
+    if (in_range and now.hour >= config.ROUNDUP_HOUR and (ch.end - today).days + 1 in COUNTDOWN_DAYS_LEFT
+            and not db.job_done(ch.id, countdown_job, key)):
+        db.mark_job(ch.id, countdown_job, key)
+        if ann:
+            await ann.send(embed=countdown_embed(ch, today), allowed_mentions=discord.AllowedMentions.none())
 
     if today > ch.end and now.hour >= config.STANDINGS_HOUR and not db.job_done(ch.id, "final", "1"):
         db.mark_job(ch.id, "final", "1")
@@ -2292,7 +2294,7 @@ async def run_jobs(guild: discord.Guild, ch: Challenge, now: datetime):
         await finish(guild, ch, ann)
 
 
-COUNTDOWN_DAYS_LEFT = {7: "one week", 3: "3 days"}  # days left, counting today and the last day
+COUNTDOWN_DAYS_LEFT = {7: "one week", 3: "3 days", 1: "last day"}  # days left, counting today and the last day
 
 
 def countdown_embed(ch: Challenge, today: date) -> discord.Embed | None:
@@ -2301,12 +2303,19 @@ def countdown_embed(ch: Challenge, today: date) -> discord.Embed | None:
     if left not in COUNTDOWN_DAYS_LEFT:
         return None
     tz = tz_label()
-    e = discord.Embed(title=f"⏳ {COUNTDOWN_DAYS_LEFT[left].capitalize()} left in {ch.name}!", color=PINK, description=(
-        f"The challenge ends **{pretty(ch.end)}**, so every check-in counts from here.\n\n"
+    if left == 1:
+        title = f"🚨 Today is the last day of {ch.name}!"
+        opener = (f"This is it: the challenge ends **tonight**. This week locks at "
+                  f"{hour_label(config.LATE_NIGHT_GRACE_HOUR)} {tz}, then the final results post.\n\n")
+    else:
+        title = f"⏳ {COUNTDOWN_DAYS_LEFT[left].capitalize()} left in {ch.name}!"
+        opener = f"The challenge ends **{pretty(ch.end)}**, so every check-in counts from here.\n\n"
+    e = discord.Embed(title=title, color=PINK, description=(
+        opener +
         "✅ **Log every goal you hit.** Missed a day? You can still log any day of the current week until it "
         "locks, with `/checkin` or a photo.\n"
         "🟪 **Do the daily mini mission.** Each one adds 0.25 or 0.5 points, and they add up fast.\n"
-        + ("⚡ **Last shot at a perfect week.** Hit all 3 goals this week for the bonus.\n" if left == 3 else "")
+        + ("⚡ **Last shot at a perfect week.** Hit all 3 goals this week for the bonus.\n" if left in (3, 1) else "")
         + f"👑 **Final results** post **{pretty(ch.end + timedelta(days=1))} at {hour_label(config.STANDINGS_HOUR)} {tz}**."))
     s = game.standings(db, ch)
     if ch.mode == "teams" and s.ranked_teams():
@@ -2407,20 +2416,25 @@ async def finish(guild: discord.Guild, ch: Challenge, ann: discord.TextChannel |
     top = [u for u, pts in players if round(pts, 6) == best and pts > 0]  # ties share the crown
     lines = []
     winners: list[int] = []
+    who_top = " & ".join(f"<@{u}>" for u in top)
     if ch.mode == "teams":
         teams = s.ranked_teams()
         if teams:
             best_team = round(teams[0][1], 6)
             win_teams = [t for t, pts in teams if round(pts, 6) == best_team]
             winners = [u for u, t in s.teams.items() if t in win_teams]
-            lines.append(f"🏆 **{' & '.join(win_teams)}** {'tie' if len(win_teams) > 1 else 'win'} "
+            lines.append(f"🏆 **Congratulations to {' & '.join(win_teams)}**, "
+                         f"{'tied for the win' if len(win_teams) > 1 else 'the winning team'} "
                          f"with {fmt(teams[0][1])}!")
+            lines.append("👑 " + mentions(winners, 1500))
+        if top:
+            lines.append(f"💎 Top scorer: {who_top} with {fmt(players[0][1])} pts.")
     else:
         winners = top
-    if top:
-        who = " & ".join(f"<@{u}>" for u in top)
-        lines.append(f"💎 Top scorer: {who} with {fmt(players[0][1])} pts.")
-    await ann.send("🎉 **Cue the fanfare!**\n" + "\n".join(lines),
+        if top:  # solo: the winner is the top scorer, so one line says it
+            lines.append(f"🏆 **Congratulations to {who_top}**, "
+                         f"{'tied for the win' if len(top) > 1 else 'the winner'} with {fmt(players[0][1])} pts!")
+    await ann.send(f"🎉 **{ch.name} is a wrap!**\n" + "\n".join(lines),
                    embed=standings_embed(ch, None, f"{ch.name}: final standings"))
     await give_role(guild, config.WINNER_ROLE_NAME, winners, ann)
     if top:
